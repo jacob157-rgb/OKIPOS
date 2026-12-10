@@ -885,7 +885,7 @@ class UnifiedThermalPrinterManager {
       case 'ESCPOS_MINIMAL': {
         const prefix = [0x1b, 0x40];
         const body = Array.from(
-          encodeAsciiBytes('TOKO BAJU BU OKI\r\nTEST ESC/POS SIMPLE OK\r\n\r\n\r\n\r\n')
+          encodeAsciiBytes('TOKO BAJU OKINARA\r\nTEST ESC/POS SIMPLE OK\r\n\r\n\r\n\r\n')
         );
         await this.sendRawBytes(
           new Uint8Array([...prefix, ...body]),
@@ -1479,7 +1479,7 @@ export function renderQrLabelToCanvas(
   ctx.font = `800 ${storeFont}px ${sansFont}`;
   ctx.textBaseline = 'middle';
   ctx.fillText(
-    (opts.storeName || 'TOKO BU OKI').toUpperCase(),
+    (opts.storeName || 'TOKO BAJU OKINARA').toUpperCase(),
     rightX,
     heightDots - 14 + offsetY,
     rightW

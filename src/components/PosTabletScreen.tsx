@@ -736,7 +736,7 @@ export const PosTabletScreen: React.FC<PosTabletScreenProps> = ({
                 className="w-full py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
-                Override dengan PIN Bu Oki
+                Override dengan PIN Admin
               </button>
             </div>
           )}
@@ -744,7 +744,7 @@ export const PosTabletScreen: React.FC<PosTabletScreenProps> = ({
           {adminOverrideGranted && !discountValidation.valid && (
             <div className="rounded-xl bg-amber-50 border border-amber-300 px-3 py-1.5 flex items-center gap-2 text-[11px] font-bold text-amber-800">
               <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0" />
-              Otorisasi Override PIN Bu Oki aktif untuk nota ini
+              Otorisasi Override PIN Admin aktif untuk nota ini
             </div>
           )}
 
@@ -892,7 +892,7 @@ export const PosTabletScreen: React.FC<PosTabletScreenProps> = ({
           >
             <CheckCircle2 className="w-4 h-4" />
             {isDiscountBlocked
-              ? 'Diblokir — Butuh PIN Bu Oki'
+              ? 'Diblokir — Butuh PIN Admin'
               : paymentMethod === 'QRIS'
               ? 'Tampilkan Layar QRIS GoPay Spiker'
               : paymentMethod === 'TITIP_BAKUL'
@@ -906,12 +906,12 @@ export const PosTabletScreen: React.FC<PosTabletScreenProps> = ({
       {showAdminPinModal && (
         <AdminPinModal
           title="Override Batas Potong Nota"
-          description="Potongan harga eceran menyentuh atau di bawah Harga Bakul. Masukkan PIN Bu Oki untuk meloloskan transaksi ini."
+          description="Potongan harga eceran menyentuh atau di bawah Harga Bakul. Masukkan PIN Admin untuk meloloskan transaksi ini."
           adminPin={config.adminPin}
           onSuccess={() => {
             setAdminOverrideGranted(true);
             setShowAdminPinModal(false);
-            onToast('Override PIN Bu Oki disetujui!', 'info');
+            onToast('Override PIN Admin disetujui!', 'info');
           }}
           onClose={() => setShowAdminPinModal(false)}
         />

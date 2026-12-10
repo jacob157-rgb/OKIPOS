@@ -46,8 +46,8 @@ export const BAKUL_LIST: string[] = [
 ];
 
 export const INITIAL_CONFIG: AppConfig = {
-  storeName: 'Toko Baju Bu Oki',
-  storeAddress: 'Jl. Melati Raya No. 18, Solo',
+  storeName: 'Toko Baju Okinara',
+  storeAddress: 'Jatibarang',
   adminPin: '1234',
   kasirPin: '0000',
   spreadsheetId: '1AtwcSoScqFY-2iLN1pkhDoj4ABW858GLF7QGl-eE3kY',
@@ -250,7 +250,7 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
     noNota: 'TRX-261207-001',
     waktu: '07/12/2026 09:42',
     timestampMs: Date.now() - 1000 * 60 * 240,
-    kasir: 'Rina',
+    kasir: 'Kasir',
     tipePembeli: 'ECERAN',
     namaBakul: '-',
     metodeBayar: 'QRIS',
@@ -289,7 +289,7 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
     noNota: 'TRX-261207-002',
     waktu: '07/12/2026 11:15',
     timestampMs: Date.now() - 1000 * 60 * 150,
-    kasir: 'Rina',
+    kasir: 'Kasir',
     tipePembeli: 'BAKUL',
     namaBakul: 'Mbak Dewi (Online Shop)',
     metodeBayar: 'CASH',
@@ -330,7 +330,7 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
     noNota: 'TRX-261207-003',
     waktu: '07/12/2026 13:08',
     timestampMs: Date.now() - 1000 * 60 * 65,
-    kasir: 'Rina',
+    kasir: 'Kasir',
     tipePembeli: 'ECERAN',
     namaBakul: '-',
     metodeBayar: 'CASH',

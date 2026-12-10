@@ -24,7 +24,7 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({
     if (pin === adminPin) {
       onSuccess();
     } else {
-      setError('PIN Admin Bu Oki tidak cocok!');
+      setError('PIN Admin tidak cocok!');
       setPin('');
     }
   };
@@ -45,7 +45,7 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({
             </div>
             <div>
               <h3 className="font-bold text-slate-900 text-base">{title}</h3>
-              <p className="text-xs text-amber-800">Otorisasi Khusus Bu Oki</p>
+              <p className="text-xs text-amber-800">Otorisasi Khusus Admin</p>
             </div>
           </div>
           <button
@@ -61,7 +61,7 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({
 
           <div>
             <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1.5">
-              Masukkan PIN Admin (Demo: {adminPin})
+              Masukkan PIN Admin
             </label>
             <input
               type="password"

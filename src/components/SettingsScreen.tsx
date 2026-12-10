@@ -379,7 +379,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
           <div className="md:col-span-2">
             <label className="block text-[11px] font-bold text-slate-700 mb-1">
-              URL Google Apps Script Web App (Dipasang di Tab Bu Oki &amp; Tab Kasir)
+              URL Google Apps Script Web App (Dipasang di Tab Admin &amp; Tab Kasir)
             </label>
             <input
               type="url"
@@ -442,7 +442,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 Kode_SKU | Nama_Baju | Kategori | Varian | Stok_Tersedia | Harga_Kulak | Harga_Bakul | Harga_Eceran | Barcode | Swatch | Updated_At
               </div>
               <div className="text-slate-500">
-                Total live: {products.length} SKU · Stok memakai atomic delta (+/-) agar aman jika Tab Bu Oki &amp; Tab Kasir akses bersamaan.
+                Total live: {products.length} SKU · Stok memakai atomic delta (+/-) agar aman jika Tab Admin &amp; Tab Kasir akses bersamaan.
               </div>
             </div>
           )}

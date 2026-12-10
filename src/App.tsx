@@ -762,7 +762,7 @@ export function App() {
       noNota,
       waktu,
       timestampMs: Date.now(),
-      kasir: session?.name || 'Rina',
+      kasir: session?.name || 'Kasir',
       tipePembeli: payload.buyerType,
       namaBakul: payload.namaBakul,
       metodeBayar: payload.paymentMethod,

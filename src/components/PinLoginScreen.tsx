@@ -38,12 +38,12 @@ export const PinLoginScreen: React.FC<PinLoginScreenProps> = ({
     if (enteredPin === expected) {
       onLogin({
         role,
-        name: role === 'admin' ? 'Bu Oki (Admin)' : 'Rina',
+        name: role === 'admin' ? 'Admin' : 'Kasir',
         pin: enteredPin,
       });
     } else {
       setError(
-        `PIN ${role === 'admin' ? 'Admin Bu Oki' : 'Kasir'} salah. Coba lagi.`
+        `PIN ${role === 'admin' ? 'Admin' : 'Kasir'} salah. Coba lagi.`
       );
       setTimeout(() => setPin(''), 420);
     }
@@ -52,15 +52,6 @@ export const PinLoginScreen: React.FC<PinLoginScreenProps> = ({
   const handleBackspace = () => {
     setPin((prev) => prev.slice(0, -1));
     setError('');
-  };
-
-  const handleQuickLogin = (role: UserRole) => {
-    const quickPin = role === 'admin' ? config.adminPin : config.kasirPin;
-    onLogin({
-      role,
-      name: role === 'admin' ? 'Bu Oki (Admin)' : 'Rina',
-      pin: quickPin,
-    });
   };
 
   return (
@@ -93,44 +84,23 @@ export const PinLoginScreen: React.FC<PinLoginScreenProps> = ({
           </p>
         </div>
 
-        {/* Role Capability Preview */}
-        <div className="relative z-10 space-y-3">
-          <p className="text-xs uppercase tracking-wider text-rose-200/70 font-semibold">
-            Akses Cepat Demo UI
-          </p>
-          <div className="grid grid-cols-2 gap-3">
-            <button
-              onClick={() => handleQuickLogin('kasir')}
-              className="text-left p-3.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 transition cursor-pointer group"
-            >
-              <div className="flex items-center justify-between mb-1">
-                <span className="font-semibold text-sm">Masuk Kasir</span>
-                <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-white/15">
-                  PIN {config.kasirPin}
-                </span>
-              </div>
-              <p className="text-[11px] text-rose-100/75">
-                POS, Retur Bakul, Cetak Struk &amp; Label. HPP &amp; Profit
-                disembunyikan.
-              </p>
-            </button>
-            <button
-              onClick={() => handleQuickLogin('admin')}
-              className="text-left p-3.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/30 transition cursor-pointer group"
-            >
-              <div className="flex items-center justify-between mb-1">
-                <span className="font-semibold text-sm text-amber-100">
-                  Masuk Bu Oki
-                </span>
-                <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-amber-300/20 text-amber-100">
-                  PIN {config.adminPin}
-                </span>
-              </div>
-              <p className="text-[11px] text-amber-100/80">
-                Akses penuh: HPP Kulak, Laba Bersih, Sandi Harga Bakul &amp;
-                Override.
-              </p>
-            </button>
+        {/* Role Info Footer */}
+        <div className="relative z-10 grid grid-cols-2 gap-3">
+          <div className="p-3.5 rounded-xl bg-white/10 border border-white/15">
+            <div className="font-semibold text-sm mb-1">Kasir</div>
+            <p className="text-[11px] text-rose-100/75">
+              POS, Retur Bakul, Cetak Struk &amp; Label. HPP &amp; Profit
+              disembunyikan.
+            </p>
+          </div>
+          <div className="p-3.5 rounded-xl bg-amber-400/15 border border-amber-300/30">
+            <div className="font-semibold text-sm text-amber-100 mb-1">
+              Admin
+            </div>
+            <p className="text-[11px] text-amber-100/80">
+              Akses penuh: Master Stok, HPP Kulak, Laba Bersih &amp; Override
+              Diskon.
+            </p>
           </div>
         </div>
       </div>
@@ -158,7 +128,7 @@ export const PinLoginScreen: React.FC<PinLoginScreenProps> = ({
               }`}
             >
               <UserCheck className="w-4 h-4 text-rose-600" />
-              Kasir (Rina)
+              Kasir
             </button>
             <button
               onClick={() => {
@@ -173,7 +143,7 @@ export const PinLoginScreen: React.FC<PinLoginScreenProps> = ({
               }`}
             >
               <ShieldCheck className="w-4 h-4 text-amber-600" />
-              Admin (Bu Oki)
+              Admin
             </button>
           </div>
 
@@ -202,8 +172,7 @@ export const PinLoginScreen: React.FC<PinLoginScreenProps> = ({
                 <span className="text-red-600">{error}</span>
               ) : (
                 <span className="text-slate-400">
-                  Demo PIN{' '}
-                  {selectedRole === 'admin' ? config.adminPin : config.kasirPin}
+                  Masukkan 4-digit PIN {selectedRole === 'admin' ? 'Admin' : 'Kasir'}
                 </span>
               )}
             </div>

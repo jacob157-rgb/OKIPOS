@@ -438,7 +438,7 @@ export const StockMasterScreen: React.FC<StockMasterScreenProps> = ({
             <div className="h-full bg-white rounded-2xl border border-slate-200 flex flex-col items-center justify-center text-center p-8">
               <Lock className="w-10 h-10 text-amber-500 mb-3" />
               <h3 className="font-bold text-slate-900">
-                Log Kulak Supplier Khusus Admin Bu Oki
+                Log Kulak Supplier Khusus Admin
               </h3>
               <p className="text-xs text-slate-500 mt-1 max-w-sm">
                 Data harga modal kulak dan total modal supplier disembunyikan

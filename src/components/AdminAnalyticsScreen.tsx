@@ -146,21 +146,21 @@ export const AdminAnalyticsScreen: React.FC<AdminAnalyticsScreenProps> = ({
           <p className="text-sm text-slate-500 mt-2 leading-relaxed">
             Halaman ini menampilkan <strong>Harga Kulak (HPP)</strong> dan{' '}
             <strong>Laba Bersih Toko</strong> sehingga diproteksi khusus untuk{' '}
-            <strong>Administrator (Bu Oki)</strong>.
+            <strong>Admin</strong>.
           </p>
           <button
             onClick={() => setShowPinModal(true)}
             className="mt-6 w-full py-3.5 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-sm cursor-pointer"
           >
             <ShieldCheck className="w-4 h-4" />
-            Buka dengan PIN Bu Oki (Demo: {config.adminPin})
+            Buka dengan PIN Admin
           </button>
         </div>
 
         {showPinModal && (
           <AdminPinModal
             title="Akses Dashboard Admin"
-            description="Masukkan PIN Bu Oki untuk melihat laporan omzet, piutang konsinyasi, dan laba bersih toko."
+            description="Masukkan PIN Admin untuk melihat laporan omzet, piutang konsinyasi, dan laba bersih toko."
             adminPin={config.adminPin}
             onSuccess={() => {
               setTemporarilyUnlocked(true);
@@ -182,7 +182,7 @@ export const AdminAnalyticsScreen: React.FC<AdminAnalyticsScreenProps> = ({
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-xl font-extrabold text-slate-900">
-            Dashboard Analitik &amp; Profit — Bu Oki
+            Dashboard Analitik &amp; Profit — Admin
           </h2>
           <p className="text-xs text-slate-500">
             Tersinkronisasi langsung dengan tab{' '}
