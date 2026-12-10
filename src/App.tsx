@@ -7,8 +7,6 @@ import {
   CloudOff,
   Download,
   LogOut,
-  Maximize2,
-  Minimize2,
   Package,
   RotateCcw,
   Settings,
@@ -162,7 +160,6 @@ function loadInitialProductsWithBindings(): Product[] {
 }
 
 export function App() {
-  const [isFullscreen, setIsFullscreen] = useState(false);
   const [debugOpen, setDebugOpen] = useState(false);
   const [bleState, setBleState] = useState<BlePrinterState>(() =>
     blePrinter.getState()
@@ -338,13 +335,9 @@ export function App() {
     const onRejection = (e: PromiseRejectionEvent) => {
       emitDebugLog('ERR', `Unhandled rejection: ${String(e.reason)}`);
     };
-    const onFsChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
-    };
 
     window.addEventListener('error', onError);
     window.addEventListener('unhandledrejection', onRejection);
-    document.addEventListener('fullscreenchange', onFsChange);
 
     const unsubBle = blePrinter.subscribe((st) => {
       setBleState(st);
@@ -368,7 +361,6 @@ export function App() {
       unsubBle();
       window.removeEventListener('error', onError);
       window.removeEventListener('unhandledrejection', onRejection);
-      document.removeEventListener('fullscreenchange', onFsChange);
     };
   }, []);
 
@@ -395,18 +387,6 @@ export function App() {
     controller.attach();
     return () => controller.detach();
   }, [session, activeTab, debugOpen]);
-
-  const handleToggleFullscreen = async () => {
-    try {
-      if (!document.fullscreenElement) {
-        await document.documentElement.requestFullscreen();
-      } else {
-        await document.exitFullscreen();
-      }
-    } catch {
-      showToast('Fullscreen tidak didukung di mode ini', 'info');
-    }
-  };
 
   const handleConnectBle = async (): Promise<boolean> => {
     try {
@@ -1188,21 +1168,6 @@ export function App() {
               >
                 <Bug className="w-3.5 h-3.5" /> Debug BLE &amp; Scanner
               </button>
-              <button
-                onClick={handleToggleFullscreen}
-                className="px-3 py-1.5 rounded-xl bg-white/90 hover:bg-white border border-slate-200 text-xs font-bold text-slate-700 shadow-sm flex items-center gap-1.5 cursor-pointer"
-                title="Mode Layar Penuh Tablet"
-              >
-                {isFullscreen ? (
-                  <>
-                    <Minimize2 className="w-3.5 h-3.5" /> Keluar Full
-                  </>
-                ) : (
-                  <>
-                    <Maximize2 className="w-3.5 h-3.5" /> Layar Penuh
-                  </>
-                )}
-              </button>
             </div>
             <PinLoginScreen
               config={config}
@@ -1387,19 +1352,6 @@ export function App() {
                       : syncStatus.lastSyncedAt
                       ? `Sheets ✓ ${syncStatus.lastSyncedAt}`
                       : 'Sheets 2-Arah'}
-                  </button>
-
-                  {/* Tablet Fullscreen Toggle */}
-                  <button
-                    onClick={handleToggleFullscreen}
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold cursor-pointer"
-                    title="Mode Layar Penuh Tablet"
-                  >
-                    {isFullscreen ? (
-                      <Minimize2 className="w-3.5 h-3.5" />
-                    ) : (
-                      <Maximize2 className="w-3.5 h-3.5" />
-                    )}
                   </button>
                 </div>
               </header>
