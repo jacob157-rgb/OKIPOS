@@ -512,6 +512,14 @@ function readFullSnapshot() {
   var suppliers = readCol1('Master_Supplier');
   var bakuls = readCol1('Master_Bakul');
 
+function formatSheetDateCell(val) {
+  if (!val) return '';
+  if (Object.prototype.toString.call(val) === '[object Date]') {
+    return Utilities.formatDate(val, 'Asia/Jakarta', 'dd/MM/yyyy HH:mm');
+  }
+  return String(val);
+}
+
   // 3. Kulak_Supplier
   var kSh = ensureSheet('Kulak_Supplier');
   var supplierLogs = [];
@@ -522,7 +530,7 @@ function readFullSnapshot() {
       if (!kr[0]) continue;
       supplierLogs.push({
         idKulak: String(kr[0]),
-        tanggal: String(kr[1] || ''),
+        tanggal: formatSheetDateCell(kr[1]),
         supplier: String(kr[2] || ''),
         sku: String(kr[3] || ''),
         namaBaju: String(kr[4] || ''),
@@ -547,7 +555,7 @@ function readFullSnapshot() {
       } catch (ignored) {}
       transactions.push({
         noNota: String(tr[0]),
-        waktu: String(tr[1] || ''),
+        waktu: formatSheetDateCell(tr[1]),
         timestampMs: Date.now(),
         kasir: String(tr[2] || ''),
         tipePembeli: String(tr[3] || 'ECERAN'),
@@ -582,12 +590,12 @@ function readFullSnapshot() {
       consignments.push({
         idTitipan: String(cr[0]),
         noNotaAsal: String(cr[1] || ''),
-        tanggalAmbil: String(cr[2] || ''),
+        tanggalAmbil: formatSheetDateCell(cr[2]),
         namaBakul: String(cr[3] || ''),
         dpAmount: Number(cr[4]) || 0,
         status: String(cr[5] || 'AKTIF'),
         settledMethod: cr[6] ? String(cr[6]) : undefined,
-        settledAt: cr[7] ? String(cr[7]) : undefined,
+        settledAt: cr[7] ? formatSheetDateCell(cr[7]) : undefined,
         items: cItems,
       });
     }

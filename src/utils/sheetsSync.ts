@@ -92,6 +92,44 @@ export function saveSyncQueue(ops: SyncOperation[]): void {
   }
 }
 
+function formatSheetDate(raw: unknown): string {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  // Normalize raw JS Date strings coming back from Google Sheets (e.g. "Fri Dec 11 2026 02:35:00 GMT+0700 ...")
+  if (/GMT[+-]\d{4}|^\d{4}-\d{2}-\d{2}T/.test(s)) {
+    const d = new Date(s);
+    if (!Number.isNaN(d.getTime())) {
+      const dd = String(d.getDate()).padStart(2, '0');
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const yyyy = d.getFullYear();
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mi = String(d.getMinutes()).padStart(2, '0');
+      return `${dd}/${mm}/${yyyy} ${hh}:${mi}`;
+    }
+  }
+  return s;
+}
+
+function normalizeSnapshot(snapshot?: SheetSnapshot): SheetSnapshot | undefined {
+  if (!snapshot) return undefined;
+  return {
+    ...snapshot,
+    supplierLogs: (snapshot.supplierLogs || []).map((l) => ({
+      ...l,
+      tanggal: formatSheetDate(l.tanggal),
+    })),
+    transactions: (snapshot.transactions || []).map((t) => ({
+      ...t,
+      waktu: formatSheetDate(t.waktu),
+    })),
+    consignments: (snapshot.consignments || []).map((c) => ({
+      ...c,
+      tanggalAmbil: formatSheetDate(c.tanggalAmbil),
+      settledAt: c.settledAt ? formatSheetDate(c.settledAt) : undefined,
+    })),
+  };
+}
+
 export async function pullFromSheets(
   webAppUrl: string,
   token: string
@@ -105,6 +143,7 @@ export async function pullFromSheets(
   const text = await res.text();
   try {
     const data = JSON.parse(text);
+    if (data.snapshot) data.snapshot = normalizeSnapshot(data.snapshot);
     return data;
   } catch {
     return {
@@ -144,7 +183,9 @@ export async function pushOpsToSheets(
   });
   const text = await res.text();
   try {
-    return JSON.parse(text);
+    const data = JSON.parse(text);
+    if (data.snapshot) data.snapshot = normalizeSnapshot(data.snapshot);
+    return data;
   } catch {
     return {
       ok: false,
@@ -179,7 +220,9 @@ export async function bootstrapEmptySheet(
   });
   const text = await res.text();
   try {
-    return JSON.parse(text);
+    const data = JSON.parse(text);
+    if (data.snapshot) data.snapshot = normalizeSnapshot(data.snapshot);
+    return data;
   } catch {
     return {
       ok: false,

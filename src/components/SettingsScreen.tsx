@@ -187,8 +187,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               {
                 key: 'receiptPrinter' as const,
                 icon: Printer,
-                title: '2. Printer Struk 57mm (BLE ESC/POS)',
-                prefKey: 'ble_write_char',
+                title:
+                  bleState.transport === 'ANDROID_SPP'
+                    ? '2. Printer Thermal 57mm (Android SPP)'
+                    : '2. Printer Struk 57mm (BLE ESC/POS)',
+                prefKey:
+                  bleState.transport === 'ANDROID_SPP'
+                    ? 'spp_rfcomm_mac'
+                    : 'ble_write_char',
                 testLabel: 'Test Print 57mm',
               },
               {
@@ -208,7 +214,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               ? bleState.deviceName || dev.name
               : dev.name;
             const displayMeta = isReceipt
-              ? bleState.selectedCharUuid || 'Klik Hubungkan BLE → Pilih EP420-7825'
+              ? bleState.selectedCharUuid ||
+                (bleState.transport === 'ANDROID_SPP'
+                  ? 'Klik Hubungkan SPP → EP420-7825'
+                  : 'Klik Hubungkan BLE → Pilih EP420-7825')
               : isScanner && lastScannedCode
               ? `Terakhir scan: ${lastScannedCode}`
               : dev.macAddress;
@@ -266,7 +275,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                       ? bleState.connecting
                         ? 'Menghubungkan...'
                         : bleState.connected
-                        ? 'Putuskan BLE'
+                        ? bleState.transport === 'ANDROID_SPP'
+                          ? 'Putuskan SPP'
+                          : 'Putuskan BLE'
+                        : bleState.transport === 'ANDROID_SPP'
+                        ? 'Hubungkan SPP'
                         : 'Hubungkan BLE'
                       : isConnected
                       ? 'Putuskan'
