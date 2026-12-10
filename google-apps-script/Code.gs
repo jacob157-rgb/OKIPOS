@@ -83,6 +83,7 @@ var HEADERS = {
     'Updated_At',
   ],
   _Sync_Ops: ['Op_ID', 'Timestamp', 'Device_ID', 'Type', 'Summary'],
+  System_Log: ['Waktu', 'Device_ID', 'Level', 'Kategori', 'Pesan', 'Detail_JSON'],
 };
 
 function getSS() {
@@ -160,8 +161,22 @@ function doPost(e) {
     var appliedOps = [];
     var skippedOps = [];
 
+    if (action === 'log' && Array.isArray(body.logs)) {
+      var written = appendSystemLogs(body.logs, deviceId);
+      SpreadsheetApp.flush();
+      return jsonOut({
+        ok: true,
+        serverTime: new Date().toISOString(),
+        writtenLogs: written,
+      });
+    }
+
     if (action === 'bootstrap') {
       bootstrapIfEmpty(body.seed || {});
+      appendSystemLogs(
+        [{ level: 'INFO', category: 'SYNC', message: 'Bootstrap Sheet Awal dijalankan' }],
+        deviceId
+      );
     } else if (action === 'push' && Array.isArray(body.ops)) {
       var seenOps = loadProcessedOpIds();
       for (var i = 0; i < body.ops.length; i++) {
@@ -176,6 +191,19 @@ function doPost(e) {
         seenOps[op.opId] = true;
         appliedOps.push(op.opId);
       }
+      if (appliedOps.length > 0) {
+        appendSystemLogs(
+          [
+            {
+              level: 'INFO',
+              category: 'SYNC',
+              message: 'Push ' + appliedOps.length + ' operasi sukses',
+              detail: { applied: appliedOps.length, skipped: skippedOps.length },
+            },
+          ],
+          deviceId
+        );
+      }
       SpreadsheetApp.flush();
     }
 
@@ -187,12 +215,59 @@ function doPost(e) {
       snapshot: readFullSnapshot(),
     });
   } catch (err) {
+    try {
+      appendSystemLogs(
+        [
+          {
+            level: 'ERROR',
+            category: 'SERVER',
+            message: 'Apps Script doPost error: ' + String(err),
+          },
+        ],
+        'SERVER'
+      );
+    } catch (ignoredLogErr) {}
     return jsonOut({ ok: false, error: String(err) });
   } finally {
     try {
       lock.releaseLock();
     } catch (ignored) {}
   }
+}
+
+function appendSystemLogs(logs, defaultDeviceId) {
+  if (!Array.isArray(logs) || logs.length === 0) return 0;
+  var sh = ensureSheet('System_Log');
+  var rows = [];
+  var nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd/MM/yyyy HH:mm:ss');
+  for (var i = 0; i < logs.length; i++) {
+    var item = logs[i];
+    if (!item) continue;
+    var detailStr = '';
+    if (item.detail !== undefined && item.detail !== null && item.detail !== '') {
+      detailStr = typeof item.detail === 'string' ? item.detail : JSON.stringify(item.detail);
+      if (detailStr.length > 800) detailStr = detailStr.slice(0, 800) + '…';
+    }
+    rows.push([
+      String(item.waktu || nowStr),
+      String(item.deviceId || defaultDeviceId || 'unknown'),
+      String(item.level || 'INFO').toUpperCase(),
+      String(item.category || 'SYS').toUpperCase(),
+      String(item.message || '').slice(0, 500),
+      detailStr,
+    ]);
+  }
+  if (rows.length === 0) return 0;
+  var startRow = sh.getLastRow() + 1;
+  sh.getRange(startRow, 1, rows.length, 6).setValues(rows);
+
+  // Auto-prune if System_Log exceeds 2000 rows to keep sheet fast
+  var totalRows = sh.getLastRow();
+  if (totalRows > 2000) {
+    var excess = totalRows - 1800;
+    sh.deleteRows(2, excess);
+  }
+  return rows.length;
 }
 
 function loadProcessedOpIds() {

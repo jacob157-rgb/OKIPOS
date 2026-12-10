@@ -65,16 +65,19 @@ import {
   blePrinter,
   BlePrinterState,
   emitDebugLog,
+  subscribeDebugLogs,
 } from './utils/bluetoothPrinter';
 import { createHidScannerController } from './utils/hidScanner';
 import {
   bootstrapEmptySheet,
   createSyncOp,
+  flushSheetLogs,
   getOrCreateDeviceId,
   loadSyncQueue,
   mergePendingOpsOnSnapshot,
   pullFromSheets,
   pushOpsToSheets,
+  queueSheetLog,
   saveSyncQueue,
   SheetSnapshot,
   SyncOperation,
@@ -620,6 +623,52 @@ export function App() {
     };
   }, [config.syncWebAppUrl, config.isOnline, runTwoWaySync]);
 
+  // Forward important hardware/app/error logs to Google Sheets tab "System_Log" in batches
+  useEffect(() => {
+    const webAppUrl = config.syncWebAppUrl.trim();
+    const token = config.syncToken;
+    let quickFlushTimer: number | null = null;
+
+    const unsubLogs = subscribeDebugLogs((entry) => {
+      // Skip noisy periodic polling/raw chunk logs to keep System_Log clean & readable
+      if (
+        entry.message.startsWith('Pushing ') ||
+        entry.message.includes('RX hex') ||
+        entry.message.includes('Paired Android Bluetooth devices')
+      ) {
+        return;
+      }
+      const level =
+        entry.category === 'ERR'
+          ? 'ERROR'
+          : entry.message.toLowerCase().includes('gagal') ||
+            entry.message.toLowerCase().includes('error')
+          ? 'WARN'
+          : 'INFO';
+      queueSheetLog(level, entry.category, entry.message, entry.data);
+
+      // Flush errors quickly (2s) so troubleshooting info arrives right away
+      if (level === 'ERROR' && webAppUrl && config.isOnline) {
+        if (quickFlushTimer) window.clearTimeout(quickFlushTimer);
+        quickFlushTimer = window.setTimeout(() => {
+          void flushSheetLogs(webAppUrl, token);
+        }, 2000);
+      }
+    });
+
+    const flushInterval = window.setInterval(() => {
+      if (webAppUrl && config.isOnline) {
+        void flushSheetLogs(webAppUrl, token);
+      }
+    }, 15000);
+
+    return () => {
+      unsubLogs();
+      window.clearInterval(flushInterval);
+      if (quickFlushTimer) window.clearTimeout(quickFlushTimer);
+    };
+  }, [config.syncWebAppUrl, config.syncToken, config.isOnline]);
+
   const handleBootstrapSheet = async () => {
     const webAppUrl = config.syncWebAppUrl.trim();
     if (!webAppUrl) {
@@ -1155,7 +1204,13 @@ export function App() {
                 )}
               </button>
             </div>
-            <PinLoginScreen config={config} onLogin={setSession} />
+            <PinLoginScreen
+              config={config}
+              onLogin={(s) => {
+                setSession(s);
+                queueSheetLog('INFO', 'AUTH', `Login sebagai ${s.name}`);
+              }}
+            />
           </div>
         ) : (
           <div className="flex-1 flex overflow-hidden">

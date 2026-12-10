@@ -68,6 +68,7 @@ const SHEET_TABS = [
   'Kulak_Supplier',
   'Transaksi',
   'Konsinyasi_Bakul',
+  'System_Log',
 ] as const;
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({
@@ -487,6 +488,16 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               </div>
               <div className="text-slate-500">
                 Total nota titipan: {consignments.length} nota ({consignments.filter((c) => c.status === 'AKTIF').length} aktif)
+              </div>
+            </div>
+          )}
+          {activeSheet === 'System_Log' && (
+            <div>
+              <div className="font-bold text-emerald-800 mb-1">
+                Waktu | Device_ID | Level | Kategori | Pesan | Detail_JSON
+              </div>
+              <div className="text-slate-500">
+                Mencatat otomatis error aplikasi, koneksi printer Bluetooth SPP, sync 2-arah, login, &amp; update untuk troubleshooting (auto-prune di atas 2.000 baris).
               </div>
             </div>
           )}

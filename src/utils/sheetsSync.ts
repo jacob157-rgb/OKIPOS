@@ -348,3 +348,118 @@ export function mergePendingOpsOnSnapshot(
     consignments,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Remote System_Log Troubleshooting Buffer (Batched & Offline-Resilient)
+// ---------------------------------------------------------------------------
+
+export interface SheetLogItem {
+  waktu: string;
+  deviceId: string;
+  level: 'INFO' | 'WARN' | 'ERROR';
+  category: string;
+  message: string;
+  detail?: unknown;
+}
+
+const SHEET_LOG_QUEUE_KEY = 'okipos_sheet_logs_v1';
+const MAX_PENDING_LOGS = 60;
+
+let logBuffer: SheetLogItem[] = loadLogBuffer();
+let logFlushInFlight = false;
+
+function loadLogBuffer(): SheetLogItem[] {
+  try {
+    const raw = localStorage.getItem(SHEET_LOG_QUEUE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(-MAX_PENDING_LOGS) : [];
+  } catch {
+    return [];
+  }
+}
+
+function persistLogBuffer(): void {
+  try {
+    localStorage.setItem(
+      SHEET_LOG_QUEUE_KEY,
+      JSON.stringify(logBuffer.slice(-MAX_PENDING_LOGS))
+    );
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function nowJakartaTimestamp(): string {
+  const d = new Date();
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mi = String(d.getMinutes()).padStart(2, '0');
+  const ss = String(d.getSeconds()).padStart(2, '0');
+  return `${dd}/${mm}/${yyyy} ${hh}:${mi}:${ss}`;
+}
+
+export function queueSheetLog(
+  level: SheetLogItem['level'],
+  category: string,
+  message: string,
+  detail?: unknown
+): void {
+  logBuffer.push({
+    waktu: nowJakartaTimestamp(),
+    deviceId: getOrCreateDeviceId(),
+    level,
+    category: category.toUpperCase(),
+    message: message.slice(0, 450),
+    detail,
+  });
+  if (logBuffer.length > MAX_PENDING_LOGS) {
+    logBuffer = logBuffer.slice(-MAX_PENDING_LOGS);
+  }
+  persistLogBuffer();
+}
+
+export function getPendingSheetLogCount(): number {
+  return logBuffer.length;
+}
+
+export async function flushSheetLogs(
+  webAppUrl: string,
+  token: string
+): Promise<{ ok: boolean; written?: number }> {
+  const cleanUrl = webAppUrl.trim();
+  if (!cleanUrl || logBuffer.length === 0 || logFlushInFlight) {
+    return { ok: true, written: 0 };
+  }
+
+  logFlushInFlight = true;
+  const batch = logBuffer.slice(0, 25);
+  try {
+    const res = await fetch(cleanUrl, {
+      method: 'POST',
+      redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'log',
+        token,
+        deviceId: getOrCreateDeviceId(),
+        logs: batch,
+      }),
+    });
+    const text = await res.text();
+    const data = JSON.parse(text) as { ok?: boolean; writtenLogs?: number };
+    if (data.ok) {
+      logBuffer = logBuffer.slice(batch.length);
+      persistLogBuffer();
+      return { ok: true, written: data.writtenLogs ?? batch.length };
+    }
+    return { ok: false };
+  } catch {
+    // Keep logs in buffer to retry next cycle; never throw or loop errors
+    return { ok: false };
+  } finally {
+    logFlushInFlight = false;
+  }
+}
