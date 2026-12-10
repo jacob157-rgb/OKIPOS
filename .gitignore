@@ -1,0 +1,22 @@
+# Dependencies & Web Build
+node_modules/
+dist/
+*.local
+*.tsbuildinfo
+
+# Android Build Artifacts
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/assets/www/
+android/local.properties
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Logs & OS
+tablet-debug.log
+*.log
+.DS_Store
+Thumbs.db

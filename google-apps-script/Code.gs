@@ -1,0 +1,605 @@
+/**
+ * OKIPOS — Google Apps Script 2-Way Sync Engine with Atomic Concurrency Locking
+ * Spreadsheet ID: 1AtwcSoScqFY-2iLN1pkhDoj4ABW858GLF7QGl-eE3kY
+ *
+ * Cara Deploy (1x saja, 1 menit):
+ * 1. Buka Spreadsheet -> menu Extensions (Ekstensi) -> Apps Script
+ * 2. Hapus kode lama, paste seluruh isi file ini, lalu klik Save (Ctrl+S)
+ * 3. Klik Deploy -> New deployment -> Type: Web app
+ *    - Description: OKIPOS Sync v1
+ *    - Execute as: Me
+ *    - Who has access: Anyone
+ * 4. Klik Deploy -> Authorize -> Copy Web App URL (https://script.google.com/macros/s/.../exec)
+ * 5. Paste URL tersebut ke menu Perangkat di aplikasi OKIPOS (Tab Bu Oki & Tab Kasir)
+ */
+
+var SYNC_TOKEN = 'OKIPOS-BUOKI-2026'; // Harus sama dengan Sync Token di aplikasi OKIPOS
+
+var HEADERS = {
+  Master_Produk: [
+    'Kode_SKU',
+    'Nama_Baju',
+    'Kategori',
+    'Varian',
+    'Stok_Tersedia',
+    'Harga_Kulak',
+    'Harga_Bakul',
+    'Harga_Eceran',
+    'Barcode',
+    'Swatch',
+    'Updated_At',
+  ],
+  Master_Varian: ['Nama_Varian', 'Updated_At'],
+  Master_Supplier: ['Nama_Supplier', 'Updated_At'],
+  Master_Bakul: ['Nama_Bakul', 'Updated_At'],
+  Kulak_Supplier: [
+    'ID_Kulak',
+    'Tanggal',
+    'Supplier',
+    'Kode_SKU',
+    'Nama_Baju',
+    'Qty_Masuk',
+    'Harga_Kulak',
+    'Total_Modal',
+  ],
+  Transaksi: [
+    'No_Nota',
+    'Waktu',
+    'Kasir',
+    'Tipe_Pembeli',
+    'Nama_Bakul',
+    'Metode_Bayar',
+    'Subtotal',
+    'Potong_Nota',
+    'Total_Akhir',
+    'Total_HPP',
+    'Laba_Bersih',
+    'Cash_Received',
+    'Change_Amount',
+    'Admin_Override',
+    'Items_JSON',
+  ],
+  Detail_Transaksi: [
+    'No_Nota',
+    'Kode_SKU',
+    'Nama_Baju',
+    'Varian',
+    'Qty',
+    'Harga_Terjadi',
+    'Subtotal_Item',
+    'HPP_Item',
+    'Laba_Item',
+  ],
+  Konsinyasi_Bakul: [
+    'ID_Titipan',
+    'No_Nota_Asal',
+    'Tanggal_Ambil',
+    'Nama_Bakul',
+    'DP_Amount',
+    'Status',
+    'Settled_Method',
+    'Settled_At',
+    'Items_JSON',
+    'Updated_At',
+  ],
+  _Sync_Ops: ['Op_ID', 'Timestamp', 'Device_ID', 'Type', 'Summary'],
+};
+
+function getSS() {
+  return SpreadsheetApp.getActiveSpreadsheet();
+}
+
+function ensureSheet(name) {
+  var ss = getSS();
+  var sh = ss.getSheetByName(name);
+  if (!sh) {
+    sh = ss.insertSheet(name);
+  }
+  var expected = HEADERS[name];
+  if (expected && sh.getLastRow() === 0) {
+    sh.getRange(1, 1, 1, expected.length).setValues([expected]);
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, 1, expected.length)
+      .setFontWeight('bold')
+      .setBackground('#1E293B')
+      .setFontColor('#FFFFFF');
+  }
+  return sh;
+}
+
+function ensureAllSheets() {
+  Object.keys(HEADERS).forEach(function (name) {
+    ensureSheet(name);
+  });
+}
+
+function jsonOut(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(
+    ContentService.MimeType.JSON
+  );
+}
+
+function checkToken(token) {
+  return !SYNC_TOKEN || token === SYNC_TOKEN;
+}
+
+function doGet(e) {
+  try {
+    var params = (e && e.parameter) || {};
+    if (!checkToken(params.token)) {
+      return jsonOut({ ok: false, error: 'Token sinkronisasi tidak cocok' });
+    }
+    ensureAllSheets();
+    return jsonOut({
+      ok: true,
+      serverTime: new Date().toISOString(),
+      snapshot: readFullSnapshot(),
+    });
+  } catch (err) {
+    return jsonOut({ ok: false, error: String(err) });
+  }
+}
+
+function doPost(e) {
+  var lock = LockService.getDocumentLock();
+  try {
+    // Atomic lock prevents race conditions between Tab Bu Oki, Tab Kasir, and retries
+    lock.waitLock(20000);
+
+    var raw = (e && e.postData && e.postData.contents) || '{}';
+    var body = JSON.parse(raw);
+
+    if (!checkToken(body.token)) {
+      return jsonOut({ ok: false, error: 'Token sinkronisasi tidak cocok' });
+    }
+
+    ensureAllSheets();
+
+    var action = body.action || 'push';
+    var deviceId = String(body.deviceId || 'unknown');
+    var appliedOps = [];
+    var skippedOps = [];
+
+    if (action === 'bootstrap') {
+      bootstrapIfEmpty(body.seed || {});
+    } else if (action === 'push' && Array.isArray(body.ops)) {
+      var seenOps = loadProcessedOpIds();
+      for (var i = 0; i < body.ops.length; i++) {
+        var op = body.ops[i];
+        if (!op || !op.opId) continue;
+        if (seenOps[op.opId]) {
+          skippedOps.push(op.opId);
+          continue;
+        }
+        applySingleOp(op, deviceId);
+        recordProcessedOp(op.opId, deviceId, op.type, op.summary || '');
+        seenOps[op.opId] = true;
+        appliedOps.push(op.opId);
+      }
+      SpreadsheetApp.flush();
+    }
+
+    return jsonOut({
+      ok: true,
+      serverTime: new Date().toISOString(),
+      appliedOps: appliedOps,
+      skippedOps: skippedOps,
+      snapshot: readFullSnapshot(),
+    });
+  } catch (err) {
+    return jsonOut({ ok: false, error: String(err) });
+  } finally {
+    try {
+      lock.releaseLock();
+    } catch (ignored) {}
+  }
+}
+
+function loadProcessedOpIds() {
+  var sh = ensureSheet('_Sync_Ops');
+  var lastRow = sh.getLastRow();
+  var map = {};
+  if (lastRow <= 1) return map;
+  var startRow = Math.max(2, lastRow - 1500);
+  var vals = sh.getRange(startRow, 1, lastRow - startRow + 1, 1).getValues();
+  for (var i = 0; i < vals.length; i++) {
+    if (vals[i][0]) map[String(vals[i][0])] = true;
+  }
+  return map;
+}
+
+function recordProcessedOp(opId, deviceId, type, summary) {
+  var sh = ensureSheet('_Sync_Ops');
+  sh.appendRow([opId, new Date().toISOString(), deviceId, type, summary]);
+}
+
+function findRowByFirstCol(sh, key) {
+  var lastRow = sh.getLastRow();
+  if (lastRow <= 1) return -1;
+  var vals = sh.getRange(2, 1, lastRow - 1, 1).getValues();
+  var target = String(key).trim().toUpperCase();
+  for (var i = 0; i < vals.length; i++) {
+    if (String(vals[i][0]).trim().toUpperCase() === target) {
+      return i + 2;
+    }
+  }
+  return -1;
+}
+
+function adjustProductStockDelta(sku, delta, newHargaKulak) {
+  var sh = ensureSheet('Master_Produk');
+  var rowIdx = findRowByFirstCol(sh, sku);
+  if (rowIdx === -1) return;
+  var currentStock = Number(sh.getRange(rowIdx, 5).getValue()) || 0;
+  var nextStock = Math.max(0, currentStock + Number(delta || 0));
+  sh.getRange(rowIdx, 5).setValue(nextStock);
+  if (typeof newHargaKulak === 'number' && newHargaKulak > 0) {
+    sh.getRange(rowIdx, 6).setValue(newHargaKulak);
+  }
+  sh.getRange(rowIdx, 11).setValue(new Date().toISOString());
+}
+
+function upsertSimpleMaster(sheetName, value) {
+  var clean = String(value || '').trim();
+  if (!clean) return;
+  var sh = ensureSheet(sheetName);
+  if (findRowByFirstCol(sh, clean) !== -1) return;
+  sh.appendRow([clean, new Date().toISOString()]);
+}
+
+function applySingleOp(op, deviceId) {
+  var nowIso = new Date().toISOString();
+  var p = op.payload || {};
+
+  if (op.type === 'UPSERT_PRODUCT') {
+    var sh = ensureSheet('Master_Produk');
+    var sku = String(p.sku || '').trim().toUpperCase();
+    if (!sku) return;
+    var rowIdx = findRowByFirstCol(sh, sku);
+    if (rowIdx === -1) {
+      sh.appendRow([
+        sku,
+        p.name || '',
+        p.category || 'Atasan',
+        p.variant || 'All Size',
+        Number(p.stock) || 0,
+        Number(p.hargaKulak) || 0,
+        Number(p.hargaBakul) || 0,
+        Number(p.hargaEceran) || 0,
+        p.barcode || '',
+        p.swatchColor || '#E11D48',
+        nowIso,
+      ]);
+    } else {
+      // Update metadata fields WITHOUT clobbering concurrent stock sales from Kasir!
+      sh.getRange(rowIdx, 2, 1, 3).setValues([
+        [p.name || '', p.category || 'Atasan', p.variant || 'All Size'],
+      ]);
+      sh.getRange(rowIdx, 6, 1, 6).setValues([
+        [
+          Number(p.hargaKulak) || 0,
+          Number(p.hargaBakul) || 0,
+          Number(p.hargaEceran) || 0,
+          p.barcode || '',
+          p.swatchColor || '#E11D48',
+          nowIso,
+        ],
+      ]);
+      if (typeof p.stockDelta === 'number' && p.stockDelta !== 0) {
+        adjustProductStockDelta(sku, p.stockDelta);
+      }
+    }
+    if (p.variant) upsertSimpleMaster('Master_Varian', p.variant);
+    return;
+  }
+
+  if (op.type === 'ADD_VARIANT') {
+    upsertSimpleMaster('Master_Varian', p.name);
+    return;
+  }
+  if (op.type === 'ADD_SUPPLIER') {
+    upsertSimpleMaster('Master_Supplier', p.name);
+    return;
+  }
+  if (op.type === 'ADD_BAKUL') {
+    upsertSimpleMaster('Master_Bakul', p.name);
+    return;
+  }
+
+  if (op.type === 'KULAK') {
+    var kSh = ensureSheet('Kulak_Supplier');
+    if (findRowByFirstCol(kSh, p.idKulak) === -1) {
+      kSh.appendRow([
+        p.idKulak,
+        p.tanggal,
+        p.supplier,
+        p.sku,
+        p.namaBaju,
+        Number(p.qtyMasuk) || 0,
+        Number(p.hargaKulak) || 0,
+        Number(p.totalModal) || 0,
+      ]);
+      // Atomic stock +delta!
+      adjustProductStockDelta(p.sku, Number(p.qtyMasuk) || 0, Number(p.hargaKulak) || 0);
+      upsertSimpleMaster('Master_Supplier', p.supplier);
+    }
+    return;
+  }
+
+  if (op.type === 'SALE') {
+    var trx = p.transaction;
+    if (!trx || !trx.noNota) return;
+    var tSh = ensureSheet('Transaksi');
+    if (findRowByFirstCol(tSh, trx.noNota) === -1) {
+      tSh.appendRow([
+        trx.noNota,
+        trx.waktu,
+        trx.kasir,
+        trx.tipePembeli,
+        trx.namaBakul || '-',
+        trx.metodeBayar,
+        Number(trx.subtotal) || 0,
+        Number(trx.potongNota) || 0,
+        Number(trx.totalAkhir) || 0,
+        Number(trx.totalHpp) || 0,
+        Number(trx.labaBersih) || 0,
+        trx.cashReceived != null ? Number(trx.cashReceived) : '',
+        trx.changeAmount != null ? Number(trx.changeAmount) : '',
+        trx.adminOverride ? 'YES' : 'NO',
+        JSON.stringify(trx.details || []),
+      ]);
+
+      var dSh = ensureSheet('Detail_Transaksi');
+      var details = trx.details || [];
+      for (var j = 0; j < details.length; j++) {
+        var d = details[j];
+        dSh.appendRow([
+          trx.noNota,
+          d.sku,
+          d.namaBaju,
+          d.variant,
+          Number(d.qty) || 0,
+          Number(d.hargaTerjadi) || 0,
+          Number(d.subtotalItem) || 0,
+          Number(d.hppItem) || 0,
+          Number(d.labaItem) || 0,
+        ]);
+        // Atomic stock -qty deduction!
+        adjustProductStockDelta(d.sku, -(Number(d.qty) || 0));
+      }
+
+      if (p.consignment) {
+        var c = p.consignment;
+        var cSh = ensureSheet('Konsinyasi_Bakul');
+        if (findRowByFirstCol(cSh, c.idTitipan) === -1) {
+          cSh.appendRow([
+            c.idTitipan,
+            c.noNotaAsal,
+            c.tanggalAmbil,
+            c.namaBakul,
+            Number(c.dpAmount) || 0,
+            c.status || 'AKTIF',
+            c.settledMethod || '',
+            c.settledAt || '',
+            JSON.stringify(c.items || []),
+            nowIso,
+          ]);
+        }
+      }
+      if (trx.tipePembeli === 'BAKUL' && trx.namaBakul && trx.namaBakul !== '-') {
+        upsertSimpleMaster('Master_Bakul', trx.namaBakul);
+      }
+    }
+    return;
+  }
+
+  if (op.type === 'RETUR_ITEM') {
+    var cSh2 = ensureSheet('Konsinyasi_Bakul');
+    var cRow = findRowByFirstCol(cSh2, p.idTitipan);
+    if (cRow === -1) return;
+    var status = String(cSh2.getRange(cRow, 6).getValue());
+    if (status !== 'AKTIF') return;
+    var items = JSON.parse(String(cSh2.getRange(cRow, 9).getValue() || '[]'));
+    var actualDelta = 0;
+    for (var k = 0; k < items.length; k++) {
+      if (String(items[k].sku).toUpperCase() === String(p.sku).toUpperCase()) {
+        var prevRetur = Number(items[k].qtyRetur) || 0;
+        var qtyAmbil = Number(items[k].qtyAmbil) || 0;
+        var nextRetur = Math.min(qtyAmbil, Math.max(0, prevRetur + Number(p.delta || 0)));
+        actualDelta = nextRetur - prevRetur;
+        items[k].qtyRetur = nextRetur;
+      }
+    }
+    if (actualDelta !== 0) {
+      cSh2.getRange(cRow, 9).setValue(JSON.stringify(items));
+      cSh2.getRange(cRow, 10).setValue(nowIso);
+      adjustProductStockDelta(p.sku, actualDelta);
+    }
+    return;
+  }
+
+  if (op.type === 'SETTLE_CONSIGNMENT') {
+    var cSh3 = ensureSheet('Konsinyasi_Bakul');
+    var cRow3 = findRowByFirstCol(cSh3, p.idTitipan);
+    if (cRow3 === -1) return;
+    cSh3.getRange(cRow3, 6, 1, 3).setValues([
+      ['LUNAS', p.method || 'CASH', p.settledAt || nowIso],
+    ]);
+    cSh3.getRange(cRow3, 10).setValue(nowIso);
+    return;
+  }
+}
+
+function bootstrapIfEmpty(seed) {
+  var nowIso = new Date().toISOString();
+  var pSh = ensureSheet('Master_Produk');
+  if (pSh.getLastRow() <= 1 && Array.isArray(seed.products)) {
+    var rows = seed.products.map(function (p) {
+      return [
+        p.sku,
+        p.name,
+        p.category,
+        p.variant,
+        Number(p.stock) || 0,
+        Number(p.hargaKulak) || 0,
+        Number(p.hargaBakul) || 0,
+        Number(p.hargaEceran) || 0,
+        p.barcode || '',
+        p.swatchColor || '#E11D48',
+        nowIso,
+      ];
+    });
+    if (rows.length) pSh.getRange(2, 1, rows.length, rows[0].length).setValues(rows);
+  }
+
+  if (Array.isArray(seed.variants)) {
+    seed.variants.forEach(function (v) {
+      upsertSimpleMaster('Master_Varian', v);
+    });
+  }
+  if (Array.isArray(seed.suppliers)) {
+    seed.suppliers.forEach(function (s) {
+      upsertSimpleMaster('Master_Supplier', s);
+    });
+  }
+  if (Array.isArray(seed.bakuls)) {
+    seed.bakuls.forEach(function (b) {
+      upsertSimpleMaster('Master_Bakul', b);
+    });
+  }
+  SpreadsheetApp.flush();
+}
+
+function readFullSnapshot() {
+  // 1. Master_Produk
+  var pSh = ensureSheet('Master_Produk');
+  var products = [];
+  if (pSh.getLastRow() > 1) {
+    var pVals = pSh.getRange(2, 1, pSh.getLastRow() - 1, 11).getValues();
+    for (var i = 0; i < pVals.length; i++) {
+      var r = pVals[i];
+      if (!r[0]) continue;
+      products.push({
+        sku: String(r[0]).trim().toUpperCase(),
+        name: String(r[1] || '').trim(),
+        category: String(r[2] || 'Atasan').trim(),
+        variant: String(r[3] || 'All Size').trim(),
+        stock: Number(r[4]) || 0,
+        hargaKulak: Number(r[5]) || 0,
+        hargaBakul: Number(r[6]) || 0,
+        hargaEceran: Number(r[7]) || 0,
+        barcode: String(r[8] || '').trim() || undefined,
+        swatchColor: String(r[9] || '#E11D48').trim() || '#E11D48',
+        daysSinceLastSale: 0,
+      });
+    }
+  }
+
+  // 2. Simple masters (Varian, Supplier, Bakul)
+  function readCol1(name) {
+    var s = ensureSheet(name);
+    if (s.getLastRow() <= 1) return [];
+    var v = s.getRange(2, 1, s.getLastRow() - 1, 1).getValues();
+    var res = [];
+    for (var x = 0; x < v.length; x++) {
+      var val = String(v[x][0] || '').trim();
+      if (val) res.push(val);
+    }
+    return res;
+  }
+
+  var variants = readCol1('Master_Varian');
+  var suppliers = readCol1('Master_Supplier');
+  var bakuls = readCol1('Master_Bakul');
+
+  // 3. Kulak_Supplier
+  var kSh = ensureSheet('Kulak_Supplier');
+  var supplierLogs = [];
+  if (kSh.getLastRow() > 1) {
+    var kVals = kSh.getRange(2, 1, kSh.getLastRow() - 1, 8).getValues();
+    for (var a = kVals.length - 1; a >= 0; a--) {
+      var kr = kVals[a];
+      if (!kr[0]) continue;
+      supplierLogs.push({
+        idKulak: String(kr[0]),
+        tanggal: String(kr[1] || ''),
+        supplier: String(kr[2] || ''),
+        sku: String(kr[3] || ''),
+        namaBaju: String(kr[4] || ''),
+        qtyMasuk: Number(kr[5]) || 0,
+        hargaKulak: Number(kr[6]) || 0,
+        totalModal: Number(kr[7]) || 0,
+      });
+    }
+  }
+
+  // 4. Transaksi
+  var tSh = ensureSheet('Transaksi');
+  var transactions = [];
+  if (tSh.getLastRow() > 1) {
+    var tVals = tSh.getRange(2, 1, tSh.getLastRow() - 1, 15).getValues();
+    for (var b = tVals.length - 1; b >= 0; b--) {
+      var tr = tVals[b];
+      if (!tr[0]) continue;
+      var details = [];
+      try {
+        details = JSON.parse(String(tr[14] || '[]'));
+      } catch (ignored) {}
+      transactions.push({
+        noNota: String(tr[0]),
+        waktu: String(tr[1] || ''),
+        timestampMs: Date.now(),
+        kasir: String(tr[2] || ''),
+        tipePembeli: String(tr[3] || 'ECERAN'),
+        namaBakul: String(tr[4] || '-'),
+        metodeBayar: String(tr[5] || 'CASH'),
+        subtotal: Number(tr[6]) || 0,
+        potongNota: Number(tr[7]) || 0,
+        totalAkhir: Number(tr[8]) || 0,
+        totalHpp: Number(tr[9]) || 0,
+        labaBersih: Number(tr[10]) || 0,
+        cashReceived: tr[11] !== '' ? Number(tr[11]) : undefined,
+        changeAmount: tr[12] !== '' ? Number(tr[12]) : undefined,
+        adminOverride: String(tr[13]) === 'YES',
+        isSynced: true,
+        details: details,
+      });
+    }
+  }
+
+  // 5. Konsinyasi_Bakul
+  var cSh = ensureSheet('Konsinyasi_Bakul');
+  var consignments = [];
+  if (cSh.getLastRow() > 1) {
+    var cVals = cSh.getRange(2, 1, cSh.getLastRow() - 1, 10).getValues();
+    for (var c = cVals.length - 1; c >= 0; c--) {
+      var cr = cVals[c];
+      if (!cr[0]) continue;
+      var cItems = [];
+      try {
+        cItems = JSON.parse(String(cr[8] || '[]'));
+      } catch (ignored) {}
+      consignments.push({
+        idTitipan: String(cr[0]),
+        noNotaAsal: String(cr[1] || ''),
+        tanggalAmbil: String(cr[2] || ''),
+        namaBakul: String(cr[3] || ''),
+        dpAmount: Number(cr[4]) || 0,
+        status: String(cr[5] || 'AKTIF'),
+        settledMethod: cr[6] ? String(cr[6]) : undefined,
+        settledAt: cr[7] ? String(cr[7]) : undefined,
+        items: cItems,
+      });
+    }
+  }
+
+  return {
+    products: products,
+    variants: variants,
+    suppliers: suppliers,
+    bakuls: bakuls,
+    supplierLogs: supplierLogs,
+    transactions: transactions,
+    consignments: consignments,
+  };
+}
