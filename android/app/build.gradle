@@ -14,9 +14,29 @@ android {
         versionName '1.1.2'
     }
 
+    signingConfigs {
+        okipos {
+            def ksFile = file('okipos-signing.jks')
+            if (ksFile.exists()) {
+                storeFile ksFile
+                storePassword System.getenv('OKIPOS_STORE_PASS') ?: 'okipos2026'
+                keyAlias System.getenv('OKIPOS_KEY_ALIAS') ?: 'okipos'
+                keyPassword System.getenv('OKIPOS_KEY_PASS') ?: 'okipos2026'
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            if (file('okipos-signing.jks').exists()) {
+                signingConfig signingConfigs.okipos
+            }
+        }
         release {
             minifyEnabled false
+            if (file('okipos-signing.jks').exists()) {
+                signingConfig signingConfigs.okipos
+            }
         }
     }
 

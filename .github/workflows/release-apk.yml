@@ -76,6 +76,16 @@ jobs:
             "$SDK_BIN" "platforms;android-35" "build-tools;35.0.0"
           fi
 
+      - name: Restore Consistent OKIPOS Signing Keystore
+        env:
+          OKIPOS_KEYSTORE_B64: ${{ secrets.OKIPOS_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$OKIPOS_KEYSTORE_B64" ]; then
+            echo "::error::Secret OKIPOS_KEYSTORE_B64 belum dipasang di GitHub Settings -> Secrets -> Actions. Tanpa keystore tetap, APK hasil CI akan 'Paket bentrok' saat auto-update!"
+            exit 1
+          fi
+          echo "$OKIPOS_KEYSTORE_B64" | base64 -d > android/app/okipos-signing.jks
+
       - name: Build Android APK
         working-directory: android
         run: gradle assembleDebug --no-daemon
