@@ -1412,6 +1412,7 @@ export function App() {
                     config={config}
                     products={products}
                     bakuls={bakuls}
+                    transactions={transactions}
                     onAddBakul={handleAddBakul}
                     onCompleteTransaction={handleCompleteTransaction}
                     onShowReceipt={openReceiptForTrx}

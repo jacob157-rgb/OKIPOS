@@ -5,8 +5,10 @@ import {
   Barcode,
   CheckCircle2,
   HandCoins,
+  History,
   Minus,
   Plus,
+  Printer,
   QrCode,
   Search,
   ShieldCheck,
@@ -16,6 +18,7 @@ import {
   Trash2,
   User,
   Users,
+  X,
 } from 'lucide-react';
 import {
   AppConfig,
@@ -43,6 +46,7 @@ interface PosTabletScreenProps {
   config: AppConfig;
   products: Product[];
   bakuls: string[];
+  transactions: Transaction[];
   onAddBakul: (name: string) => void;
   onCompleteTransaction: (payload: {
     buyerType: BuyerType;
@@ -66,6 +70,7 @@ export const PosTabletScreen: React.FC<PosTabletScreenProps> = ({
   config,
   products,
   bakuls,
+  transactions,
   onAddBakul,
   onCompleteTransaction,
   onShowReceipt,
@@ -94,6 +99,9 @@ export const PosTabletScreen: React.FC<PosTabletScreenProps> = ({
   const [adminOverrideGranted, setAdminOverrideGranted] = useState(false);
   const [showAdminPinModal, setShowAdminPinModal] = useState(false);
   const [showQrisDialog, setShowQrisDialog] = useState(false);
+  const [showHistoryModal, setShowHistoryModal] = useState(false);
+  const [historySearch, setHistorySearch] = useState('');
+  const [historyFilter, setHistoryFilter] = useState<'ALL' | 'ECERAN' | 'BAKUL'>('ALL');
   const [lastScannedSku, setLastScannedSku] = useState<string | null>(null);
 
   const addProductToCart = useCallback(
@@ -347,10 +355,22 @@ export const PosTabletScreen: React.FC<PosTabletScreenProps> = ({
               />
             </div>
 
+            {/* Riwayat Transaksi & Cetak Ulang Struk (Tersedia untuk Kasir & Admin) */}
+            <button
+              onClick={() => setShowHistoryModal(true)}
+              className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shrink-0 transition cursor-pointer shadow-xs"
+              title="Lihat Riwayat Transaksi & Print Ulang Struk"
+            >
+              <History className="w-4 h-4 text-amber-300" />
+              <span>Riwayat</span>
+              <span className="px-1.5 py-0.5 rounded-md bg-white/15 font-mono text-[10px]">
+                {transactions.length}
+              </span>
+            </button>
+
             {/* Simulated HID Barcode Scanner Quick Trigger */}
-            <div className="flex items-center gap-1.5 bg-slate-900 text-white px-3 py-2 rounded-xl text-xs shrink-0">
+            <div className="hidden 2xl:flex items-center gap-1.5 bg-slate-800 text-white px-3 py-2 rounded-xl text-xs shrink-0">
               <Barcode className="w-4 h-4 text-emerald-400" />
-              <span className="font-semibold hidden xl:inline">HID Scan:</span>
               {['KD01', 'KL02', 'ST05'].map((sku) => (
                 <button
                   key={sku}
@@ -929,6 +949,171 @@ export const PosTabletScreen: React.FC<PosTabletScreenProps> = ({
           onConfirmPaid={() => finalizeCheckout('QRIS')}
           onCancel={() => setShowQrisDialog(false)}
         />
+      )}
+
+      {/* Modal Riwayat Transaksi Kasir (Print Ulang Struk — Tanpa HPP/Laba) */}
+      {showHistoryModal && (
+        <div
+          onClick={() => setShowHistoryModal(false)}
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl w-full max-w-3xl max-h-[85vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden"
+          >
+            {/* Header */}
+            <div className="px-6 py-4 bg-slate-950 text-white flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-rose-600/90 flex items-center justify-center">
+                  <History className="w-5 h-5 text-white" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-base leading-tight">
+                    Riwayat Transaksi &amp; Print Ulang Struk
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    Pilih transaksi untuk melihat atau mencetak ulang struk 57mm
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowHistoryModal(false)}
+                className="p-2 rounded-xl hover:bg-white/10 text-slate-300 cursor-pointer"
+                title="Tutup"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Search & Filter Bar */}
+            <div className="px-6 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-2.5 shrink-0">
+              <div className="relative flex-1 min-w-[200px]">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={historySearch}
+                  onChange={(e) => setHistorySearch(e.target.value)}
+                  placeholder="Cari No Nota, nama bakul, atau nama baju..."
+                  className="w-full pl-9 pr-3 py-2 rounded-xl bg-white border border-slate-200 text-xs focus:border-rose-500 focus:outline-none"
+                />
+              </div>
+              <div className="flex items-center gap-1.5">
+                {(['ALL', 'ECERAN', 'BAKUL'] as const).map((f) => (
+                  <button
+                    key={f}
+                    onClick={() => setHistoryFilter(f)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${
+                      historyFilter === f
+                        ? 'bg-rose-700 text-white'
+                        : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    {f === 'ALL' ? 'Semua' : f === 'ECERAN' ? 'Eceran' : 'Bakul'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Transaction List */}
+            <div className="flex-1 overflow-y-auto p-5 space-y-2.5">
+              {(() => {
+                const q = historySearch.trim().toLowerCase();
+                const list = transactions.filter((t) => {
+                  if (historyFilter !== 'ALL' && t.tipePembeli !== historyFilter) {
+                    return false;
+                  }
+                  if (!q) return true;
+                  return (
+                    t.noNota.toLowerCase().includes(q) ||
+                    t.namaBakul.toLowerCase().includes(q) ||
+                    t.waktu.toLowerCase().includes(q) ||
+                    t.details.some(
+                      (d) =>
+                        d.namaBaju.toLowerCase().includes(q) ||
+                        d.sku.toLowerCase().includes(q)
+                    )
+                  );
+                });
+
+                if (list.length === 0) {
+                  return (
+                    <div className="py-12 text-center text-slate-400 text-sm">
+                      Belum ada riwayat transaksi yang cocok.
+                    </div>
+                  );
+                }
+
+                return list.map((trx) => {
+                  const totalQty = trx.details.reduce((s, d) => s + d.qty, 0);
+                  return (
+                    <div
+                      key={trx.noNota}
+                      className="rounded-2xl border border-slate-200 bg-white hover:border-rose-300 p-4 flex items-center justify-between gap-4 transition"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2 mb-1">
+                          <span className="font-mono font-extrabold text-xs text-slate-900">
+                            {trx.noNota}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              trx.tipePembeli === 'BAKUL'
+                                ? 'bg-indigo-100 text-indigo-800'
+                                : 'bg-rose-100 text-rose-800'
+                            }`}
+                          >
+                            {trx.tipePembeli === 'BAKUL'
+                              ? `Bakul: ${trx.namaBakul}`
+                              : 'Eceran'}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold">
+                            {trx.metodeBayar === 'TITIP_BAKUL'
+                              ? 'TITIP BAKUL'
+                              : trx.metodeBayar}
+                          </span>
+                          <span className="text-[11px] text-slate-400 font-medium">
+                            {trx.waktu}
+                          </span>
+                        </div>
+                        <div className="text-xs text-slate-600 truncate">
+                          {trx.details
+                            .map((d) => `${d.qty}× ${d.namaBaju}`)
+                            .join(', ') || `${totalQty} pcs`}
+                        </div>
+                        {trx.potongNota > 0 && (
+                          <div className="text-[10px] text-amber-700 font-semibold mt-0.5">
+                            Potong nota: -{formatRupiah(trx.potongNota)}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-3 shrink-0">
+                        <div className="text-right">
+                          <div className="text-[10px] text-slate-400 font-semibold">
+                            {totalQty} pcs
+                          </div>
+                          <div className="font-extrabold text-sm text-slate-900">
+                            {formatRupiah(trx.totalAkhir)}
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => {
+                            setShowHistoryModal(false);
+                            onShowReceipt(trx);
+                          }}
+                          className="px-3.5 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          Print Ulang
+                        </button>
+                      </div>
+                    </div>
+                  );
+                });
+              })()}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
