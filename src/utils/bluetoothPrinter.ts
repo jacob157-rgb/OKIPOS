@@ -1474,16 +1474,19 @@ export function renderQrLabelToCanvas(
   ctx.textBaseline = 'top';
   ctx.fillText(opts.priceText, rightX, divY + 8, rightW);
 
-  // Store subtle footer aligned near bottom
-  const storeFont = Math.max(10, Math.min(12, Math.round(heightDots * 0.075)));
-  ctx.font = `800 ${storeFont}px ${sansFont}`;
-  ctx.textBaseline = 'middle';
-  ctx.fillText(
-    (opts.storeName || 'TOKO BAJU OKINARA').toUpperCase(),
-    rightX,
-    heightDots - 14 + offsetY,
-    rightW
-  );
+  // Brand footer aligned near bottom (customizable via labelBrand; omitted if left blank)
+  const brandLabel = (opts.storeName ?? '').trim();
+  if (brandLabel) {
+    const storeFont = Math.max(10, Math.min(12, Math.round(heightDots * 0.075)));
+    ctx.font = `800 ${storeFont}px ${sansFont}`;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(
+      brandLabel.toUpperCase(),
+      rightX,
+      heightDots - 14 + offsetY,
+      rightW
+    );
+  }
 
   return { widthDots, heightDots, qrModules, cellPx };
 }

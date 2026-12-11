@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Barcode,
   Bluetooth,
@@ -12,6 +12,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Store,
   Tag,
   UploadCloud,
   Wifi,
@@ -57,6 +58,11 @@ interface SettingsScreenProps {
   onTestPrintBle: () => Promise<void>;
   onOpenDebug: () => void;
   onUpdateConfig: (updater: (prev: AppConfig) => AppConfig) => void;
+  onUpdateStoreProfile: (payload: {
+    storeName: string;
+    storeAddress: string;
+    labelBrand: string;
+  }) => void;
   onChangePins: (payload: { targetRole: 'admin' | 'kasir'; newPin: string }) => void;
   onSyncNow: () => void;
   onBootstrapSheet: () => void;
@@ -97,6 +103,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onTestPrintBle,
   onOpenDebug,
   onUpdateConfig,
+  onUpdateStoreProfile,
   onChangePins,
   onSyncNow,
   onBootstrapSheet,
@@ -104,6 +111,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 }) => {
   const [activeSheet, setActiveSheet] =
     useState<(typeof SHEET_TABS)[number]>('Master_Produk');
+  const [storeNameInput, setStoreNameInput] = useState(config.storeName);
+  const [storeAddressInput, setStoreAddressInput] = useState(config.storeAddress);
+  const [labelBrandInput, setLabelBrandInput] = useState(config.labelBrand);
+
+  useEffect(() => {
+    setStoreNameInput(config.storeName);
+    setStoreAddressInput(config.storeAddress);
+    setLabelBrandInput(config.labelBrand);
+  }, [config.storeName, config.storeAddress, config.labelBrand]);
   const [pinTarget, setPinTarget] = useState<'admin' | 'kasir'>(
     session.role === 'admin' ? 'admin' : 'kasir'
   );
@@ -545,6 +561,95 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             </div>
           )}
         </div>
+      </div>
+
+      {/* IDENTITAS TOKO & BRAND LABEL BARCODE (CUSTOMIZABLE) */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-rose-100 text-rose-700 flex items-center justify-center">
+              <Store className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="font-extrabold text-slate-900 text-sm">
+                Identitas Toko &amp; Brand di Label Barcode
+              </h2>
+              <p className="text-xs text-slate-500">
+                Ubah nama toko, alamat struk/login, dan teks brand di bawah stiker QR 30×20mm (sinkron 2-arah ke semua tablet).
+              </p>
+            </div>
+          </div>
+          {session.role !== 'admin' && (
+            <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-500 text-[11px] font-bold">
+              Khusus Admin
+            </span>
+          )}
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (session.role !== 'admin') return;
+            if (!storeNameInput.trim()) {
+              onToast('Nama toko tidak boleh kosong!', 'warning');
+              return;
+            }
+            onUpdateStoreProfile({
+              storeName: storeNameInput,
+              storeAddress: storeAddressInput,
+              labelBrand: labelBrandInput,
+            });
+          }}
+          className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end bg-slate-50 border border-slate-200 rounded-xl p-3.5"
+        >
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+              Nama Toko (Login &amp; Struk 57mm)
+            </label>
+            <input
+              type="text"
+              disabled={session.role !== 'admin'}
+              value={storeNameInput}
+              onChange={(e) => setStoreNameInput(e.target.value)}
+              placeholder="cth: Toko Baju Okinara"
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-800 focus:border-rose-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-500"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+              Alamat Toko (Login &amp; Struk 57mm)
+            </label>
+            <input
+              type="text"
+              disabled={session.role !== 'admin'}
+              value={storeAddressInput}
+              onChange={(e) => setStoreAddressInput(e.target.value)}
+              placeholder="cth: Jatibarang"
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800 focus:border-rose-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-500"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+              Brand di Label Barcode 30×20mm
+            </label>
+            <input
+              type="text"
+              disabled={session.role !== 'admin'}
+              value={labelBrandInput}
+              onChange={(e) => setLabelBrandInput(e.target.value)}
+              placeholder="Kosongkan jika tanpa brand"
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono text-xs font-extrabold uppercase text-slate-800 focus:border-rose-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-500"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={session.role !== 'admin'}
+            className="h-[36px] px-4 rounded-xl bg-rose-700 hover:bg-rose-800 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            Simpan Profil
+          </button>
+        </form>
       </div>
 
       {/* KEAMANAN & GANTI PIN (ADMIN & KASIR) */}

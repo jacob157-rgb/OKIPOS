@@ -70,7 +70,7 @@ export const BatchLabelPrintScreen: React.FC<BatchLabelPrintScreenProps> = ({
           sku: prod.sku,
           title: prod.name,
           variant: prod.variant,
-          storeName: config.storeName,
+          storeName: config.labelBrand,
           encryptedCode: getFullEncryptedSku(prod, config.bakulCode),
           priceText: formatRupiah(prod.hargaEceran, true),
           qty,

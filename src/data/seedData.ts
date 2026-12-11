@@ -48,6 +48,7 @@ export const BAKUL_LIST: string[] = [
 export const INITIAL_CONFIG: AppConfig = {
   storeName: 'Toko Baju Okinara',
   storeAddress: 'Jatibarang',
+  labelBrand: 'OKINARA',
   adminPin: '1234',
   kasirPin: '0000',
   spreadsheetId: (import.meta.env.VITE_SPREADSHEET_ID || '').trim(),

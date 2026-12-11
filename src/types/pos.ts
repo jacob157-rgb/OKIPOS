@@ -121,6 +121,7 @@ export interface BluetoothDeviceProfile {
 export interface AppConfig {
   storeName: string;
   storeAddress: string;
+  labelBrand: string;
   adminPin: string;
   kasirPin: string;
   spreadsheetId: string;

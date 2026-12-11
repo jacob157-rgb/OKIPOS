@@ -333,7 +333,7 @@ export function buildConsignmentSettlementReceipt58mm(
   );
   lines.push(`Status : ${note.status}`);
   lines.push(divider());
-  lines.push(centerLine('Terima Kasih - Toko Baju Okinara'));
+  lines.push(centerLine(`Terima Kasih - ${storeName}`));
   return lines.join('\n');
 }
 

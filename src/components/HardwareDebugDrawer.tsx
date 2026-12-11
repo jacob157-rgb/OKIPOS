@@ -29,6 +29,7 @@ interface HardwareDebugDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   storeName: string;
+  labelBrand: string;
   bakulCode: AppConfig['bakulCode'];
   bleState: BlePrinterState;
   lastScannedCode: string | null;
@@ -42,6 +43,7 @@ export const HardwareDebugDrawer: React.FC<HardwareDebugDrawerProps> = ({
   isOpen,
   onClose,
   storeName,
+  labelBrand,
   bakulCode,
   bleState,
   lastScannedCode,
@@ -115,7 +117,7 @@ export const HardwareDebugDrawer: React.FC<HardwareDebugDrawerProps> = ({
         sku: 'KD01',
         title: 'Kardigan Rajut Crop',
         variant: 'M · Cream',
-        storeName,
+        storeName: labelBrand,
         encryptedCode: sampleCode,
         priceText: 'Rp85.000',
         qty: 1,

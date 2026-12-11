@@ -403,6 +403,27 @@ function applySingleOp(op, deviceId) {
     );
     return;
   }
+  if (op.type === 'UPDATE_STORE_PROFILE') {
+    var cfgSh2 = ensureSheet('_App_Config');
+    var upsertTextCfg = function (key, val) {
+      if (val === undefined || val === null) return;
+      var cleanVal = String(val).trim();
+      var rIdx = findRowByFirstCol(cfgSh2, key);
+      if (rIdx === -1) {
+        cfgSh2.appendRow([key, cleanVal, nowIso]);
+      } else {
+        cfgSh2.getRange(rIdx, 2, 1, 2).setValues([[cleanVal, nowIso]]);
+      }
+    };
+    if (p.storeName !== undefined) upsertTextCfg('storeName', p.storeName);
+    if (p.storeAddress !== undefined) upsertTextCfg('storeAddress', p.storeAddress);
+    if (p.labelBrand !== undefined) upsertTextCfg('labelBrand', p.labelBrand);
+    appendSystemLogs(
+      [{ level: 'INFO', category: 'CONFIG', message: 'Profil toko & brand label diperbarui' }],
+      deviceId
+    );
+    return;
+  }
 
   if (op.type === 'KULAK') {
     var kSh = ensureSheet('Kulak_Supplier');
@@ -699,9 +720,10 @@ function formatSheetDateCell(val) {
     }
   }
 
-  // 6. _App_Config (PIN sinkronisasi antar tablet)
+  // 6. _App_Config (PIN & Profil Toko sinkronisasi antar tablet)
   var cfgSh = ensureSheet('_App_Config');
   var pins = {};
+  var storeProfile = {};
   if (cfgSh.getLastRow() > 1) {
     var cfgVals = cfgSh.getRange(2, 1, cfgSh.getLastRow() - 1, 2).getValues();
     for (var g = 0; g < cfgVals.length; g++) {
@@ -709,6 +731,8 @@ function formatSheetDateCell(val) {
       var v = String(cfgVals[g][1] || '').replace(/^'/, '').trim();
       if ((k === 'adminPin' || k === 'kasirPin') && /^\d{4}$/.test(v)) {
         pins[k] = v;
+      } else if (k === 'storeName' || k === 'storeAddress' || k === 'labelBrand') {
+        storeProfile[k] = v;
       }
     }
   }
@@ -722,5 +746,6 @@ function formatSheetDateCell(val) {
     transactions: transactions,
     consignments: consignments,
     pins: pins,
+    storeProfile: storeProfile,
   };
 }

@@ -87,6 +87,7 @@ const BARCODE_BINDINGS_STORAGE_KEY = 'okipos_barcode_bindings_v1';
 const BAKUL_CODE_STORAGE_KEY = 'okipos_bakul_code_cfg_v1';
 const SYNC_CFG_STORAGE_KEY = 'okipos_sheets_sync_cfg_v1';
 const PINS_STORAGE_KEY = 'okipos_pins_v1';
+const STORE_PROFILE_STORAGE_KEY = 'okipos_store_profile_v1';
 const CACHE_STORAGE_KEY = 'okipos_local_snapshot_v1';
 
 interface CachedAppState {
@@ -153,6 +154,27 @@ function loadInitialConfig(): AppConfig {
       }
       if (savedPins.kasirPin && /^\d{4}$/.test(savedPins.kasirPin)) {
         cfg.kasirPin = savedPins.kasirPin;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    const rawProfile = localStorage.getItem(STORE_PROFILE_STORAGE_KEY);
+    if (rawProfile) {
+      const savedProfile = JSON.parse(rawProfile) as {
+        storeName?: string;
+        storeAddress?: string;
+        labelBrand?: string;
+      };
+      if (savedProfile.storeName?.trim()) {
+        cfg.storeName = savedProfile.storeName.trim();
+      }
+      if (savedProfile.storeAddress !== undefined) {
+        cfg.storeAddress = savedProfile.storeAddress.trim();
+      }
+      if (savedProfile.labelBrand !== undefined) {
+        cfg.labelBrand = savedProfile.labelBrand.trim();
       }
     }
   } catch {
@@ -232,6 +254,21 @@ export function App() {
       // ignore
     }
   }, [config.adminPin, config.kasirPin]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORE_PROFILE_STORAGE_KEY,
+        JSON.stringify({
+          storeName: config.storeName,
+          storeAddress: config.storeAddress,
+          labelBrand: config.labelBrand,
+        })
+      );
+    } catch {
+      // ignore
+    }
+  }, [config.storeName, config.storeAddress, config.labelBrand]);
 
   const initialCache = useRef<CachedAppState>(loadCachedState());
   const [products, setProducts] = useState<Product[]>(
@@ -484,6 +521,26 @@ export function App() {
           ...prev,
           adminPin: merged.pins?.adminPin || prev.adminPin,
           kasirPin: merged.pins?.kasirPin || prev.kasirPin,
+        }));
+      }
+      if (
+        merged.storeProfile &&
+        (merged.storeProfile.storeName !== undefined ||
+          merged.storeProfile.storeAddress !== undefined ||
+          merged.storeProfile.labelBrand !== undefined)
+      ) {
+        setConfig((prev) => ({
+          ...prev,
+          storeName:
+            merged.storeProfile?.storeName?.trim() || prev.storeName,
+          storeAddress:
+            merged.storeProfile?.storeAddress !== undefined
+              ? merged.storeProfile.storeAddress
+              : prev.storeAddress,
+          labelBrand:
+            merged.storeProfile?.labelBrand !== undefined
+              ? merged.storeProfile.labelBrand
+              : prev.labelBrand,
         }));
       }
     },
@@ -1091,6 +1148,30 @@ export function App() {
     showToast(`Bakul "${clean}" ditambahkan ke Master Data!`, 'success');
   };
 
+  const handleUpdateStoreProfile = (payload: {
+    storeName: string;
+    storeAddress: string;
+    labelBrand: string;
+  }) => {
+    const storeName = payload.storeName.trim() || config.storeName;
+    const storeAddress = payload.storeAddress.trim();
+    const labelBrand = payload.labelBrand.trim();
+
+    setConfig((prev) => ({
+      ...prev,
+      storeName,
+      storeAddress,
+      labelBrand,
+    }));
+    enqueueSyncOp('UPDATE_STORE_PROFILE', `Update profil toko (${storeName})`, {
+      storeName,
+      storeAddress,
+      labelBrand,
+    });
+    queueSheetLog('INFO', 'CONFIG', `Profil toko diubah: ${storeName} | Brand: ${labelBrand || '(kosong)'}`);
+    showToast('Profil toko & brand label barcode berhasil disimpan & disinkronkan!', 'success');
+  };
+
   const handleChangePins = (payload: {
     targetRole: 'admin' | 'kasir';
     newPin: string;
@@ -1514,6 +1595,7 @@ export function App() {
                     onTestPrintBle={handleTestPrintBle}
                     onOpenDebug={() => setDebugOpen(true)}
                     onUpdateConfig={setConfig}
+                    onUpdateStoreProfile={handleUpdateStoreProfile}
                     onChangePins={handleChangePins}
                     onSyncNow={handleSyncNow}
                     onBootstrapSheet={handleBootstrapSheet}
@@ -1553,6 +1635,7 @@ export function App() {
         isOpen={debugOpen}
         onClose={() => setDebugOpen(false)}
         storeName={config.storeName}
+        labelBrand={config.labelBrand}
         bakulCode={config.bakulCode}
         bleState={bleState}
         lastScannedCode={lastScannedCode}

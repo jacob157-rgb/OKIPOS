@@ -15,7 +15,8 @@ export type SyncOpType =
   | 'SALE'
   | 'RETUR_ITEM'
   | 'SETTLE_CONSIGNMENT'
-  | 'UPDATE_PINS';
+  | 'UPDATE_PINS'
+  | 'UPDATE_STORE_PROFILE';
 
 export interface SyncOperation {
   opId: string;
@@ -36,6 +37,11 @@ export interface SheetSnapshot {
   pins?: {
     adminPin?: string;
     kasirPin?: string;
+  };
+  storeProfile?: {
+    storeName?: string;
+    storeAddress?: string;
+    labelBrand?: string;
   };
 }
 
@@ -257,6 +263,7 @@ export function mergePendingOpsOnSnapshot(
     items: c.items.map((i) => ({ ...i })),
   }));
   const pins = { ...(snapshot.pins || {}) };
+  const storeProfile = { ...(snapshot.storeProfile || {}) };
 
   const addUnique = (arr: string[], val: string) => {
     const clean = val.trim();
@@ -348,6 +355,10 @@ export function mergePendingOpsOnSnapshot(
       if (typeof p.kasirPin === 'string' && /^\d{4}$/.test(p.kasirPin)) {
         pins.kasirPin = p.kasirPin;
       }
+    } else if (op.type === 'UPDATE_STORE_PROFILE') {
+      if (typeof p.storeName === 'string') storeProfile.storeName = p.storeName;
+      if (typeof p.storeAddress === 'string') storeProfile.storeAddress = p.storeAddress;
+      if (typeof p.labelBrand === 'string') storeProfile.labelBrand = p.labelBrand;
     }
   }
 
@@ -360,6 +371,7 @@ export function mergePendingOpsOnSnapshot(
     transactions,
     consignments,
     pins,
+    storeProfile,
   };
 }
 
