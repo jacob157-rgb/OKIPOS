@@ -1,15 +1,19 @@
 # Dependencies & Web Build
 node_modules/
 dist/
+.env
+.env.*
+!.env.example
 *.local
 *.tsbuildinfo
 
-# Android Build Artifacts
+# Android Build Artifacts & Signing Credentials
 android/.gradle/
 android/build/
 android/app/build/
 android/app/src/main/assets/www/
 android/local.properties
+android/keystore.properties
 *.apk
 *.aab
 *.keystore

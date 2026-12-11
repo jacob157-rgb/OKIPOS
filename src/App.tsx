@@ -86,6 +86,7 @@ import {
 const BARCODE_BINDINGS_STORAGE_KEY = 'okipos_barcode_bindings_v1';
 const BAKUL_CODE_STORAGE_KEY = 'okipos_bakul_code_cfg_v1';
 const SYNC_CFG_STORAGE_KEY = 'okipos_sheets_sync_cfg_v1';
+const PINS_STORAGE_KEY = 'okipos_pins_v1';
 const CACHE_STORAGE_KEY = 'okipos_local_snapshot_v1';
 
 interface CachedAppState {
@@ -136,6 +137,23 @@ function loadInitialConfig(): AppConfig {
         syncToken: savedSync.syncToken?.trim() || cfg.syncToken,
         spreadsheetId: savedSync.spreadsheetId?.trim() || cfg.spreadsheetId,
       };
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    const rawPins = localStorage.getItem(PINS_STORAGE_KEY);
+    if (rawPins) {
+      const savedPins = JSON.parse(rawPins) as {
+        adminPin?: string;
+        kasirPin?: string;
+      };
+      if (savedPins.adminPin && /^\d{4}$/.test(savedPins.adminPin)) {
+        cfg.adminPin = savedPins.adminPin;
+      }
+      if (savedPins.kasirPin && /^\d{4}$/.test(savedPins.kasirPin)) {
+        cfg.kasirPin = savedPins.kasirPin;
+      }
     }
   } catch {
     // ignore
@@ -200,6 +218,20 @@ export function App() {
       // ignore
     }
   }, [config.syncWebAppUrl, config.syncToken, config.spreadsheetId]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        PINS_STORAGE_KEY,
+        JSON.stringify({
+          adminPin: config.adminPin,
+          kasirPin: config.kasirPin,
+        })
+      );
+    } catch {
+      // ignore
+    }
+  }, [config.adminPin, config.kasirPin]);
 
   const initialCache = useRef<CachedAppState>(loadCachedState());
   const [products, setProducts] = useState<Product[]>(
@@ -446,6 +478,13 @@ export function App() {
         setTransactions(merged.transactions);
         setConsignments(merged.consignments);
         setSupplierLogs(merged.supplierLogs);
+      }
+      if (merged.pins && (merged.pins.adminPin || merged.pins.kasirPin)) {
+        setConfig((prev) => ({
+          ...prev,
+          adminPin: merged.pins?.adminPin || prev.adminPin,
+          kasirPin: merged.pins?.kasirPin || prev.kasirPin,
+        }));
       }
     },
     []
@@ -1052,6 +1091,33 @@ export function App() {
     showToast(`Bakul "${clean}" ditambahkan ke Master Data!`, 'success');
   };
 
+  const handleChangePins = (payload: {
+    targetRole: 'admin' | 'kasir';
+    newPin: string;
+  }) => {
+    const clean = payload.newPin.trim();
+    if (!/^\d{4}$/.test(clean)) return;
+    setConfig((prev) => ({
+      ...prev,
+      adminPin: payload.targetRole === 'admin' ? clean : prev.adminPin,
+      kasirPin: payload.targetRole === 'kasir' ? clean : prev.kasirPin,
+    }));
+    enqueueSyncOp(
+      'UPDATE_PINS',
+      `Ubah PIN ${payload.targetRole === 'admin' ? 'Admin' : 'Kasir'}`,
+      payload.targetRole === 'admin' ? { adminPin: clean } : { kasirPin: clean }
+    );
+    queueSheetLog(
+      'INFO',
+      'AUTH',
+      `PIN ${payload.targetRole === 'admin' ? 'Admin' : 'Kasir'} diperbarui oleh ${session?.name || 'User'}`
+    );
+    showToast(
+      `PIN ${payload.targetRole === 'admin' ? 'Admin' : 'Kasir'} berhasil diperbarui & disinkronkan!`,
+      'success'
+    );
+  };
+
     const handleSyncNow = () => {
     if (!config.syncWebAppUrl.trim()) {
       setActiveTab('settings');
@@ -1448,6 +1514,7 @@ export function App() {
                     onTestPrintBle={handleTestPrintBle}
                     onOpenDebug={() => setDebugOpen(true)}
                     onUpdateConfig={setConfig}
+                    onChangePins={handleChangePins}
                     onSyncNow={handleSyncNow}
                     onBootstrapSheet={handleBootstrapSheet}
                     onToast={showToast}

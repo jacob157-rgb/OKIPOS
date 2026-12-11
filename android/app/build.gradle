@@ -10,31 +10,39 @@ android {
         applicationId 'com.tokobuoki.okipos'
         minSdk 26
         targetSdk 35
-        versionCode 6
-        versionName '1.1.4'
+        versionCode 7
+        versionName '1.2.0'
     }
 
     signingConfigs {
         okipos {
-            def ksFile = file('okipos-signing.jks')
-            if (ksFile.exists()) {
+            def ksPropsFile = rootProject.file('keystore.properties')
+            def ksProps = new Properties()
+            if (ksPropsFile.exists()) {
+                ksPropsFile.withInputStream { ksProps.load(it) }
+            }
+            def ksFile = file(System.getenv('OKIPOS_STORE_FILE') ?: ksProps.getProperty('storeFile', 'okipos-signing.jks'))
+            def sPass = System.getenv('OKIPOS_STORE_PASS') ?: ksProps.getProperty('storePassword', '')
+            def kAlias = System.getenv('OKIPOS_KEY_ALIAS') ?: ksProps.getProperty('keyAlias', 'okipos')
+            def kPass = System.getenv('OKIPOS_KEY_PASS') ?: ksProps.getProperty('keyPassword', '')
+            if (ksFile.exists() && sPass && kPass) {
                 storeFile ksFile
-                storePassword System.getenv('OKIPOS_STORE_PASS') ?: 'okipos2026'
-                keyAlias System.getenv('OKIPOS_KEY_ALIAS') ?: 'okipos'
-                keyPassword System.getenv('OKIPOS_KEY_PASS') ?: 'okipos2026'
+                storePassword sPass
+                keyAlias kAlias
+                keyPassword kPass
             }
         }
     }
 
     buildTypes {
         debug {
-            if (file('okipos-signing.jks').exists()) {
+            if (signingConfigs.okipos.storeFile != null) {
                 signingConfig signingConfigs.okipos
             }
         }
         release {
             minifyEnabled false
-            if (file('okipos-signing.jks').exists()) {
+            if (signingConfigs.okipos.storeFile != null) {
                 signingConfig signingConfigs.okipos
             }
         }

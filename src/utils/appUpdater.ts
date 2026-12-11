@@ -3,7 +3,7 @@ import { emitDebugLog } from './bluetoothPrinter';
 export const GITHUB_REPO = 'jacob157-rgb/OKIPOS';
 export const GITHUB_RELEASES_API = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
 export const GITHUB_REPO_URL = `https://github.com/${GITHUB_REPO}`;
-export const WEB_APP_VERSION = '1.1.4';
+export const WEB_APP_VERSION = '1.2.0';
 
 export interface AppReleaseInfo {
   hasUpdate: boolean;

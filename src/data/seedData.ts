@@ -50,10 +50,9 @@ export const INITIAL_CONFIG: AppConfig = {
   storeAddress: 'Jatibarang',
   adminPin: '1234',
   kasirPin: '0000',
-  spreadsheetId: '1AtwcSoScqFY-2iLN1pkhDoj4ABW858GLF7QGl-eE3kY',
-  syncWebAppUrl:
-    'https://script.google.com/macros/s/AKfycbyPrTLURu_sMx_meonmuFe2Qf0tqhQzUMoo_eVpqxqf-rEruUzqdKESn4LLEF_l5TVG/exec',
-  syncToken: 'OKIPOS-BUOKI-2026',
+  spreadsheetId: (import.meta.env.VITE_SPREADSHEET_ID || '').trim(),
+  syncWebAppUrl: (import.meta.env.VITE_SYNC_WEBAPP_URL || '').trim(),
+  syncToken: (import.meta.env.VITE_SYNC_TOKEN || '').trim(),
   isOnline: true,
   encryptionMap: {
     '1': 'B',

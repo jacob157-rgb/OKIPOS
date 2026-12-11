@@ -14,7 +14,8 @@ export type SyncOpType =
   | 'KULAK'
   | 'SALE'
   | 'RETUR_ITEM'
-  | 'SETTLE_CONSIGNMENT';
+  | 'SETTLE_CONSIGNMENT'
+  | 'UPDATE_PINS';
 
 export interface SyncOperation {
   opId: string;
@@ -32,6 +33,10 @@ export interface SheetSnapshot {
   supplierLogs: SupplierPurchaseLog[];
   transactions: Transaction[];
   consignments: ConsignmentNote[];
+  pins?: {
+    adminPin?: string;
+    kasirPin?: string;
+  };
 }
 
 export interface SyncStatusInfo {
@@ -251,6 +256,7 @@ export function mergePendingOpsOnSnapshot(
     ...c,
     items: c.items.map((i) => ({ ...i })),
   }));
+  const pins = { ...(snapshot.pins || {}) };
 
   const addUnique = (arr: string[], val: string) => {
     const clean = val.trim();
@@ -335,6 +341,13 @@ export function mergePendingOpsOnSnapshot(
         note.settledMethod = (p.method as 'CASH' | 'QRIS') || 'CASH';
         note.settledAt = String(p.settledAt || '');
       }
+    } else if (op.type === 'UPDATE_PINS') {
+      if (typeof p.adminPin === 'string' && /^\d{4}$/.test(p.adminPin)) {
+        pins.adminPin = p.adminPin;
+      }
+      if (typeof p.kasirPin === 'string' && /^\d{4}$/.test(p.kasirPin)) {
+        pins.kasirPin = p.kasirPin;
+      }
     }
   }
 
@@ -346,6 +359,7 @@ export function mergePendingOpsOnSnapshot(
     supplierLogs,
     transactions,
     consignments,
+    pins,
   };
 }
 

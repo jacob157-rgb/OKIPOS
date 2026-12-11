@@ -7,8 +7,10 @@ import {
   Database,
   Download,
   ExternalLink,
+  KeyRound,
   Printer,
   RefreshCw,
+  ShieldCheck,
   Sparkles,
   Tag,
   UploadCloud,
@@ -55,6 +57,7 @@ interface SettingsScreenProps {
   onTestPrintBle: () => Promise<void>;
   onOpenDebug: () => void;
   onUpdateConfig: (updater: (prev: AppConfig) => AppConfig) => void;
+  onChangePins: (payload: { targetRole: 'admin' | 'kasir'; newPin: string }) => void;
   onSyncNow: () => void;
   onBootstrapSheet: () => void;
   onToast: (msg: string, tone?: 'success' | 'info' | 'warning') => void;
@@ -72,6 +75,7 @@ const SHEET_TABS = [
 ] as const;
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({
+  session,
   config,
   products,
   variants,
@@ -93,12 +97,51 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onTestPrintBle,
   onOpenDebug,
   onUpdateConfig,
+  onChangePins,
   onSyncNow,
   onBootstrapSheet,
   onToast,
 }) => {
   const [activeSheet, setActiveSheet] =
     useState<(typeof SHEET_TABS)[number]>('Master_Produk');
+  const [pinTarget, setPinTarget] = useState<'admin' | 'kasir'>(
+    session.role === 'admin' ? 'admin' : 'kasir'
+  );
+  const [currentPinInput, setCurrentPinInput] = useState('');
+  const [newPinInput, setNewPinInput] = useState('');
+  const [confirmPinInput, setConfirmPinInput] = useState('');
+  const [pinError, setPinError] = useState('');
+
+  const handleSubmitChangePin = (e: React.FormEvent) => {
+    e.preventDefault();
+    setPinError('');
+
+    const effectiveTarget = session.role === 'admin' ? pinTarget : 'kasir';
+    const requiredCurrentPin =
+      session.role === 'admin' ? config.adminPin : config.kasirPin;
+
+    if (currentPinInput.trim() !== requiredCurrentPin) {
+      setPinError(
+        session.role === 'admin'
+          ? 'PIN Admin saat ini tidak cocok!'
+          : 'PIN Kasir saat ini tidak cocok!'
+      );
+      return;
+    }
+    if (!/^\d{4}$/.test(newPinInput.trim())) {
+      setPinError('PIN baru harus tepat 4 digit angka (0-9).');
+      return;
+    }
+    if (newPinInput.trim() !== confirmPinInput.trim()) {
+      setPinError('Konfirmasi PIN baru tidak sama!');
+      return;
+    }
+
+    onChangePins({ targetRole: effectiveTarget, newPin: newPinInput.trim() });
+    setCurrentPinInput('');
+    setNewPinInput('');
+    setConfirmPinInput('');
+  };
 
   const unsyncedCount = pendingOpsCount;
 
@@ -502,6 +545,132 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             </div>
           )}
         </div>
+      </div>
+
+      {/* KEAMANAN & GANTI PIN (ADMIN & KASIR) */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center">
+              <KeyRound className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="font-extrabold text-slate-900 text-sm">
+                Keamanan &amp; Ganti PIN Login
+              </h2>
+              <p className="text-xs text-slate-500">
+                {session.role === 'admin'
+                  ? 'Admin dapat mengganti PIN Admin maupun mereset PIN Kasir (otomatis sinkron ke semua tablet).'
+                  : 'Anda dapat mengganti PIN Kasir Anda sendiri di sini.'}
+              </p>
+            </div>
+          </div>
+
+          {session.role === 'admin' && (
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200">
+              <button
+                type="button"
+                onClick={() => {
+                  setPinTarget('admin');
+                  setPinError('');
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${
+                  pinTarget === 'admin'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                PIN Admin
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPinTarget('kasir');
+                  setPinError('');
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${
+                  pinTarget === 'kasir'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                PIN Kasir
+              </button>
+            </div>
+          )}
+        </div>
+
+        <form
+          onSubmit={handleSubmitChangePin}
+          className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end bg-slate-50 border border-slate-200 rounded-xl p-3.5"
+        >
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+              {session.role === 'admin'
+                ? 'PIN Admin Saat Ini'
+                : 'PIN Kasir Saat Ini'}
+            </label>
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={4}
+              value={currentPinInput}
+              onChange={(e) => {
+                setCurrentPinInput(e.target.value.replace(/\D/g, '').slice(0, 4));
+                setPinError('');
+              }}
+              placeholder="••••"
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono text-sm tracking-[0.35em] font-bold text-center focus:border-amber-500 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+              PIN {session.role === 'admin' && pinTarget === 'admin' ? 'Admin' : 'Kasir'} Baru (4 digit)
+            </label>
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={4}
+              value={newPinInput}
+              onChange={(e) => {
+                setNewPinInput(e.target.value.replace(/\D/g, '').slice(0, 4));
+                setPinError('');
+              }}
+              placeholder="••••"
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono text-sm tracking-[0.35em] font-bold text-center focus:border-rose-500 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+              Ulangi PIN Baru
+            </label>
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={4}
+              value={confirmPinInput}
+              onChange={(e) => {
+                setConfirmPinInput(e.target.value.replace(/\D/g, '').slice(0, 4));
+                setPinError('');
+              }}
+              placeholder="••••"
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono text-sm tracking-[0.35em] font-bold text-center focus:border-rose-500 focus:outline-none"
+            />
+          </div>
+          <button
+            type="submit"
+            className="h-[38px] px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+          >
+            <ShieldCheck className="w-4 h-4" />
+            Simpan PIN Baru
+          </button>
+        </form>
+
+        {pinError && (
+          <div className="text-xs font-bold text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+            {pinError}
+          </div>
+        )}
       </div>
 
       {/* AUTO-UPDATE GITHUB RELEASES CARD */}

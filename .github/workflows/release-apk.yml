@@ -40,6 +40,10 @@ jobs:
           cache: 'npm'
 
       - name: Install & Build Web App
+        env:
+          VITE_SPREADSHEET_ID: ${{ secrets.VITE_SPREADSHEET_ID }}
+          VITE_SYNC_WEBAPP_URL: ${{ secrets.VITE_SYNC_WEBAPP_URL }}
+          VITE_SYNC_TOKEN: ${{ secrets.VITE_SYNC_TOKEN }}
         run: |
           npm ci
           sed -i "s/export const WEB_APP_VERSION = '.*';/export const WEB_APP_VERSION = '${{ steps.ver.outputs.version }}';/" src/utils/appUpdater.ts
@@ -88,7 +92,16 @@ jobs:
 
       - name: Build Android APK
         working-directory: android
-        run: gradle assembleDebug --no-daemon
+        env:
+          OKIPOS_STORE_PASS: ${{ secrets.OKIPOS_STORE_PASS }}
+          OKIPOS_KEY_PASS: ${{ secrets.OKIPOS_KEY_PASS }}
+          OKIPOS_KEY_ALIAS: ${{ secrets.OKIPOS_KEY_ALIAS }}
+        run: |
+          if [ -z "$OKIPOS_STORE_PASS" ] || [ -z "$OKIPOS_KEY_PASS" ]; then
+            echo "::error::Secret OKIPOS_STORE_PASS / OKIPOS_KEY_PASS belum dipasang di GitHub Settings -> Secrets -> Actions."
+            exit 1
+          fi
+          gradle assembleDebug --no-daemon
 
       - name: Rename APK Artifact
         run: |

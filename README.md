@@ -4,7 +4,7 @@
 
 **Aplikasi Kasir Tablet Android (POS), Manajemen Stok 3 Tingkat Harga, Konsinyasi Bakul, Cetak Struk 57mm & Label QR 30×20mm (Bluetooth SPP), serta Sinkronisasi 2-Arah Google Sheets**
 
-![Version](https://img.shields.io/badge/version-1.1.4-e11d48?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.2.0-e11d48?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Android%20Tablet%20(Landscape)-0f172a?style=flat-square)
 ![Stack](https://img.shields.io/badge/stack-React%2019%20%C2%B7%20Vite%206%20%C2%B7%20Tailwind%204%20%C2%B7%20Android%20SPP-0284c7?style=flat-square)
 ![Sync](https://img.shields.io/badge/sync-Google%20Sheets%202--Way%20Atomic-059669?style=flat-square)
@@ -35,8 +35,15 @@
   - Dirancang untuk **2 tablet bersamaan** (1 Tab Admin + 1 Tab Kasir) + **1 Google Spreadsheet bersama**.
   - Menggunakan `LockService.getDocumentLock()`, deduplikasi `opId` idempoten (`_Sync_Ops`), dan **atomic stock delta (`+/-`)** sehingga penjualan bersamaan, kulak masuk, dan edit manual di Google Sheet tidak saling menimpa.
   - **Offline-First Queue**: saat internet putus, transaksi tetap jalan dan otomatis terkirim saat online kembali.
+- **Keamanan Akun & Ganti PIN 2-Arah**
+  - Akun **Kasir** & **Admin** terpisah (HPP & Laba Bersih tersembunyi untuk Kasir), lengkap dengan fitur **Ganti PIN** di tab **Perangkat** yang tersinkronisasi antar tablet (`_App_Config`).
+  - Riwayat transaksi kasir dengan tombol **Print Ulang Struk 57mm** tanpa menampilkan HPP/Laba.
 - **Auto-Update dari GitHub Releases**
   - Aplikasi otomatis mengecek rilis terbaru di [`jacob157-rgb/OKIPOS/releases`](https://github.com/jacob157-rgb/OKIPOS/releases), mengunduh APK terbaru langsung di dalam aplikasi, dan membuka installer Android dalam 1 klik.
+- **Remote Troubleshooting (`System_Log`)**
+  - Error aplikasi, status printer Bluetooth SPP, login, & sinkronisasi otomatis dicatat ke worksheet `System_Log` di Google Sheets.
+
+> 📘 **Baru pertama kali setup?** Baca panduan lengkap mulai dari 0 (termasuk setup Google Sheets, keamanan credential `.env.local`, keystore signing, & GitHub Secrets) di **[`docs/TUTORIAL_DARI_NOL.md`](docs/TUTORIAL_DARI_NOL.md)**.
 
 ---
 
@@ -75,7 +82,7 @@
    - **Execute as**: `Me`
    - **Who has access**: `Anyone`
 5. Salin **Web App URL** (`https://script.google.com/macros/s/.../exec`), buka OKIPOS → tab **Perangkat**, lalu tempel di kolom **URL Google Apps Script Web App** pada **kedua tablet** (Tab Admin & Tab Kasir).
-6. Tekan tombol **Isi Sheet Awal** satu kali (hanya saat spreadsheet masih kosong) untuk otomatis membuat 10 worksheet (`Master_Produk`, `Master_Varian`, `Master_Supplier`, `Master_Bakul`, `Kulak_Supplier`, `Transaksi`, `Detail_Transaksi`, `Konsinyasi_Bakul`, `_Sync_Ops`, `System_Log`).
+6. Tekan tombol **Isi Sheet Awal** satu kali (hanya saat spreadsheet masih kosong) untuk otomatis membuat 11 worksheet (`Master_Produk`, `Master_Varian`, `Master_Supplier`, `Master_Bakul`, `Kulak_Supplier`, `Transaksi`, `Detail_Transaksi`, `Konsinyasi_Bakul`, `_Sync_Ops`, `_App_Config`, `System_Log`).
 
 > Edit nama baju/harga/stok langsung di Google Sheet akan otomatis masuk ke semua tablet dalam ~8 detik, dan setiap transaksi/edit di tablet langsung masuk ke Sheet secara atomik.
 

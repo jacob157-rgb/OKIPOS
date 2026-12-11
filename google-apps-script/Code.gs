@@ -1,19 +1,20 @@
 /**
  * OKIPOS — Google Apps Script 2-Way Sync Engine with Atomic Concurrency Locking
- * Spreadsheet ID: 1AtwcSoScqFY-2iLN1pkhDoj4ABW858GLF7QGl-eE3kY
+ * Spreadsheet ID: <ISI_ID_SPREADSHEET_ANDA>
  *
  * Cara Deploy (1x saja, 1 menit):
  * 1. Buka Spreadsheet -> menu Extensions (Ekstensi) -> Apps Script
  * 2. Hapus kode lama, paste seluruh isi file ini, lalu klik Save (Ctrl+S)
- * 3. Klik Deploy -> New deployment -> Type: Web app
+ * 3. Ganti SYNC_TOKEN di bawah dengan token rahasia toko Anda sendiri
+ * 4. Klik Deploy -> New deployment -> Type: Web app
  *    - Description: OKIPOS Sync v1
  *    - Execute as: Me
  *    - Who has access: Anyone
- * 4. Klik Deploy -> Authorize -> Copy Web App URL (https://script.google.com/macros/s/.../exec)
- * 5. Paste URL tersebut ke menu Perangkat di aplikasi OKIPOS (Tab Bu Oki & Tab Kasir)
+ * 5. Klik Deploy -> Authorize -> Copy Web App URL (https://script.google.com/macros/s/.../exec)
+ * 6. Paste URL & Token tersebut ke menu Perangkat di aplikasi OKIPOS (Tab Admin & Tab Kasir)
  */
 
-var SYNC_TOKEN = 'OKIPOS-BUOKI-2026'; // Harus sama dengan Sync Token di aplikasi OKIPOS
+var SYNC_TOKEN = 'GANTI_DENGAN_TOKEN_RAHASIA_ANDA'; // Harus sama dengan Sync Token di aplikasi OKIPOS
 
 var HEADERS = {
   Master_Produk: [
@@ -83,6 +84,7 @@ var HEADERS = {
     'Updated_At',
   ],
   _Sync_Ops: ['Op_ID', 'Timestamp', 'Device_ID', 'Type', 'Summary'],
+  _App_Config: ['Key', 'Value', 'Updated_At'],
   System_Log: ['Waktu', 'Device_ID', 'Level', 'Kategori', 'Pesan', 'Detail_JSON'],
 };
 
@@ -378,6 +380,27 @@ function applySingleOp(op, deviceId) {
   }
   if (op.type === 'ADD_BAKUL') {
     upsertSimpleMaster('Master_Bakul', p.name);
+    return;
+  }
+  if (op.type === 'UPDATE_PINS') {
+    var cfgSh = ensureSheet('_App_Config');
+    var upsertCfg = function (key, val) {
+      if (!val) return;
+      var cleanPin = String(val).trim();
+      if (!/^\d{4}$/.test(cleanPin)) return;
+      var rIdx = findRowByFirstCol(cfgSh, key);
+      if (rIdx === -1) {
+        cfgSh.appendRow([key, "'" + cleanPin, nowIso]);
+      } else {
+        cfgSh.getRange(rIdx, 2, 1, 2).setValues([["'" + cleanPin, nowIso]]);
+      }
+    };
+    if (p.adminPin) upsertCfg('adminPin', p.adminPin);
+    if (p.kasirPin) upsertCfg('kasirPin', p.kasirPin);
+    appendSystemLogs(
+      [{ level: 'INFO', category: 'AUTH', message: 'Perubahan PIN disinkronkan ke _App_Config' }],
+      deviceId
+    );
     return;
   }
 
@@ -676,6 +699,20 @@ function formatSheetDateCell(val) {
     }
   }
 
+  // 6. _App_Config (PIN sinkronisasi antar tablet)
+  var cfgSh = ensureSheet('_App_Config');
+  var pins = {};
+  if (cfgSh.getLastRow() > 1) {
+    var cfgVals = cfgSh.getRange(2, 1, cfgSh.getLastRow() - 1, 2).getValues();
+    for (var g = 0; g < cfgVals.length; g++) {
+      var k = String(cfgVals[g][0] || '').trim();
+      var v = String(cfgVals[g][1] || '').replace(/^'/, '').trim();
+      if ((k === 'adminPin' || k === 'kasirPin') && /^\d{4}$/.test(v)) {
+        pins[k] = v;
+      }
+    }
+  }
+
   return {
     products: products,
     variants: variants,
@@ -684,5 +721,6 @@ function formatSheetDateCell(val) {
     supplierLogs: supplierLogs,
     transactions: transactions,
     consignments: consignments,
+    pins: pins,
   };
 }
