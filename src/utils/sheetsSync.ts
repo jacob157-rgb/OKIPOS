@@ -1,6 +1,7 @@
 import {
   ConsignmentNote,
   Product,
+  StockOpnameLog,
   SupplierPurchaseLog,
   Transaction,
 } from '../types/pos';
@@ -12,6 +13,7 @@ export type SyncOpType =
   | 'ADD_SUPPLIER'
   | 'ADD_BAKUL'
   | 'KULAK'
+  | 'STOCK_OPNAME'
   | 'SALE'
   | 'RETUR_ITEM'
   | 'SETTLE_CONSIGNMENT'
@@ -34,6 +36,7 @@ export interface SheetSnapshot {
   suppliers: string[];
   bakuls: string[];
   supplierLogs: SupplierPurchaseLog[];
+  stockOpnameLogs?: StockOpnameLog[];
   transactions: Transaction[];
   consignments: ConsignmentNote[];
   pins?: {
@@ -130,6 +133,10 @@ function normalizeSnapshot(snapshot?: SheetSnapshot): SheetSnapshot | undefined 
     supplierLogs: (snapshot.supplierLogs || []).map((l) => ({
       ...l,
       tanggal: formatSheetDate(l.tanggal),
+    })),
+    stockOpnameLogs: (snapshot.stockOpnameLogs || []).map((o) => ({
+      ...o,
+      tanggal: formatSheetDate(o.tanggal),
     })),
     transactions: (snapshot.transactions || []).map((t) => ({
       ...t,
@@ -259,6 +266,7 @@ export function mergePendingOpsOnSnapshot(
   const suppliers = [...snapshot.suppliers];
   const bakuls = [...snapshot.bakuls];
   const supplierLogs = [...snapshot.supplierLogs];
+  const stockOpnameLogs = [...(snapshot.stockOpnameLogs || [])];
   const transactions = [...snapshot.transactions];
   const consignments = snapshot.consignments.map((c) => ({
     ...c,
@@ -312,6 +320,22 @@ export function mergePendingOpsOnSnapshot(
         }
       }
       addUnique(suppliers, log.supplier);
+    } else if (op.type === 'STOCK_OPNAME') {
+      const entries = Array.isArray(p.entries)
+        ? (p.entries as StockOpnameLog[])
+        : [];
+      for (const entry of entries) {
+        if (!entry || !entry.idOpname) continue;
+        if (!stockOpnameLogs.some((o) => o.idOpname === entry.idOpname)) {
+          stockOpnameLogs.unshift(entry);
+          const prod = products.find(
+            (x) => x.sku.trim().toUpperCase() === String(entry.sku || '').trim().toUpperCase()
+          );
+          if (prod) {
+            prod.stock = Math.max(0, prod.stock + (Number(entry.selisih) || 0));
+          }
+        }
+      }
     } else if (op.type === 'SALE') {
       const trx = p.transaction as Transaction;
       const cons = p.consignment as ConsignmentNote | undefined;
@@ -329,23 +353,37 @@ export function mergePendingOpsOnSnapshot(
         addUnique(bakuls, trx.namaBakul);
       }
     } else if (op.type === 'RETUR_ITEM') {
-      const idTitipan = String(p.idTitipan || '');
-      const sku = String(p.sku || '');
+      const idTitipan = String(p.idTitipan || '').trim().toUpperCase();
+      const sku = String(p.sku || '').trim().toUpperCase();
       const delta = Number(p.delta || 0);
-      const note = consignments.find((c) => c.idTitipan === idTitipan);
+      let note = consignments.find(
+        (c) => c.idTitipan.trim().toUpperCase() === idTitipan
+      );
+      if (!note && p.noteSnapshot && typeof p.noteSnapshot === 'object') {
+        const snap = p.noteSnapshot as ConsignmentNote;
+        note = {
+          ...snap,
+          items: (snap.items || []).map((i) => ({ ...i })),
+        };
+        consignments.unshift(note);
+      }
       if (note && note.status === 'AKTIF') {
-        const item = note.items.find((i) => i.sku === sku);
+        const item = note.items.find(
+          (i) => i.sku.trim().toUpperCase() === sku
+        );
         if (item) {
           const next = Math.min(item.qtyAmbil, Math.max(0, item.qtyRetur + delta));
           const diff = next - item.qtyRetur;
           item.qtyRetur = next;
-          const prod = products.find((x) => x.sku === sku);
+          const prod = products.find((x) => x.sku.trim().toUpperCase() === sku);
           if (prod) prod.stock = Math.max(0, prod.stock + diff);
         }
       }
     } else if (op.type === 'SETTLE_CONSIGNMENT') {
-      const idTitipan = String(p.idTitipan || '');
-      const note = consignments.find((c) => c.idTitipan === idTitipan);
+      const idTitipan = String(p.idTitipan || '').trim().toUpperCase();
+      const note = consignments.find(
+        (c) => c.idTitipan.trim().toUpperCase() === idTitipan
+      );
       if (note) {
         note.status = 'LUNAS';
         note.settledMethod = (p.method as 'CASH' | 'QRIS') || 'CASH';
@@ -376,6 +414,7 @@ export function mergePendingOpsOnSnapshot(
     suppliers,
     bakuls,
     supplierLogs,
+    stockOpnameLogs,
     transactions,
     consignments,
     pins,

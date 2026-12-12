@@ -1,11 +1,18 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Barcode,
+  Check,
+  CheckCircle2,
+  ClipboardCheck,
   EyeOff,
+  History,
   Layers,
   Lock,
+  Minus,
   PackagePlus,
   Pencil,
   Plus,
+  RotateCcw,
   Search,
   Store,
   Tag,
@@ -17,6 +24,7 @@ import {
   AppConfig,
   Product,
   ProductCategory,
+  StockOpnameLog,
   SupplierPurchaseLog,
   UserSession,
 } from '../types/pos';
@@ -27,6 +35,7 @@ import {
   generateAutoSkuFromName,
   getFullEncryptedSku,
 } from '../utils/posUtils';
+import { createHidScannerController } from '../utils/hidScanner';
 
 interface StockMasterScreenProps {
   session: UserSession;
@@ -36,17 +45,27 @@ interface StockMasterScreenProps {
   suppliers: string[];
   bakuls: string[];
   supplierLogs: SupplierPurchaseLog[];
+  stockOpnameLogs: StockOpnameLog[];
   onRecordSupplierKulak: (payload: {
     sku: string;
     supplier: string;
     qtyMasuk: number;
     hargaKulak: number;
   }) => void;
+  onSubmitStockOpname: (payload: {
+    items: Array<{
+      sku: string;
+      stokFisik: number;
+      catatan: string;
+    }>;
+  }) => void;
   onAddProduct: (product: Product) => void;
   onUpdateProduct: (product: Product) => void;
   onAddVariant: (name: string) => void;
   onAddSupplier: (name: string) => void;
   onAddBakul: (name: string) => void;
+  onToast: (msg: string, tone?: 'success' | 'info' | 'warning') => void;
+  onBarcodeScanned?: (code: string) => void;
 }
 
 const SWATCH_PRESETS = [
@@ -69,14 +88,27 @@ export const StockMasterScreen: React.FC<StockMasterScreenProps> = ({
   suppliers,
   bakuls,
   supplierLogs,
+  stockOpnameLogs,
   onRecordSupplierKulak,
+  onSubmitStockOpname,
   onAddProduct,
   onUpdateProduct,
   onAddVariant,
   onAddSupplier,
   onAddBakul,
+  onToast,
+  onBarcodeScanned,
 }) => {
-  const [subTab, setSubTab] = useState<'master' | 'kulak' | 'refdata'>('master');
+  const [subTab, setSubTab] = useState<'master' | 'kulak' | 'opname' | 'refdata'>(
+    'master'
+  );
+  const [opnameView, setOpnameView] = useState<'input' | 'history'>('input');
+  const [opnameDraft, setOpnameDraft] = useState<Record<string, number>>({});
+  const [opnameNotes, setOpnameNotes] = useState<Record<string, string>>({});
+  const [opnameGlobalNote, setOpnameGlobalNote] = useState('Stok opname rutin');
+  const [opnameOnlyDiff, setOpnameOnlyDiff] = useState(false);
+  const [opnameSearch, setOpnameSearch] = useState('');
+  const [lastOpnameScanSku, setLastOpnameScanSku] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'Semua' | ProductCategory>(
     'Semua'
@@ -113,6 +145,99 @@ export const StockMasterScreen: React.FC<StockMasterScreenProps> = ({
   const [bakulInput, setBakulInput] = useState('');
 
   const isAdmin = session.role === 'admin';
+
+  // HID Scanner support for Stok Opname: scanning a product QR/barcode increments its physical count (+1)
+  useEffect(() => {
+    if (!isAdmin || subTab !== 'opname' || opnameView !== 'input') return;
+    const controller = createHidScannerController({
+      shouldIgnoreTarget: (target) =>
+        Boolean(
+          target &&
+            (target.tagName === 'INPUT' ||
+              target.tagName === 'TEXTAREA' ||
+              target.tagName === 'SELECT')
+        ),
+      onScan: (ev) => {
+        const fullCode = ev.code.trim().toUpperCase();
+        onBarcodeScanned?.(fullCode);
+        const skuPart = fullCode.split('-')[0];
+        const found = products.find(
+          (p) =>
+            p.sku.toUpperCase() === skuPart ||
+            p.sku.toUpperCase() === fullCode ||
+            (p.barcode && p.barcode.toUpperCase() === fullCode)
+        );
+        if (!found) {
+          onToast(`Barcode ${fullCode} tidak ditemukan di Master Produk`, 'warning');
+          return;
+        }
+        setOpnameDraft((prev) => {
+          const nextCount = (prev[found.sku] ?? 0) + 1;
+          return { ...prev, [found.sku]: nextCount };
+        });
+        setLastOpnameScanSku(found.sku);
+        onToast(`Scan Opname +1: ${found.sku} — ${found.name}`, 'success');
+      },
+    });
+    controller.attach();
+    return () => controller.detach();
+  }, [isAdmin, subTab, opnameView, products, onBarcodeScanned, onToast]);
+
+  const opnameSummary = useMemo(() => {
+    let checkedCount = 0;
+    let diffItemCount = 0;
+    let totalSelisihQty = 0;
+    let totalNilaiSelisih = 0;
+    for (const p of products) {
+      if (opnameDraft[p.sku] === undefined) continue;
+      checkedCount++;
+      const fisik = opnameDraft[p.sku];
+      const selisih = fisik - p.stock;
+      if (selisih !== 0) {
+        diffItemCount++;
+        totalSelisihQty += selisih;
+        totalNilaiSelisih += selisih * p.hargaKulak;
+      }
+    }
+    return { checkedCount, diffItemCount, totalSelisihQty, totalNilaiSelisih };
+  }, [products, opnameDraft]);
+
+  const opnameProducts = useMemo(() => {
+    const q = opnameSearch.trim().toLowerCase();
+    return products.filter((p) => {
+      if (opnameOnlyDiff) {
+        const fisik = opnameDraft[p.sku];
+        if (fisik === undefined || fisik === p.stock) return false;
+      }
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        p.variant.toLowerCase().includes(q)
+      );
+    });
+  }, [products, opnameSearch, opnameOnlyDiff, opnameDraft]);
+
+  const handleSaveStockOpname = () => {
+    const itemsToSave = products
+      .filter((p) => opnameDraft[p.sku] !== undefined)
+      .map((p) => ({
+        sku: p.sku,
+        stokFisik: Math.max(0, Number(opnameDraft[p.sku]) || 0),
+        catatan: (opnameNotes[p.sku] || opnameGlobalNote || 'Stok opname').trim(),
+      }));
+    if (itemsToSave.length === 0) {
+      onToast(
+        'Belum ada produk yang dihitung. Isi jumlah Stok Fisik atau scan barcode dulu.',
+        'warning'
+      );
+      return;
+    }
+    onSubmitStockOpname({ items: itemsToSave });
+    setOpnameDraft({});
+    setOpnameNotes({});
+    setLastOpnameScanSku(null);
+  };
 
   // Auto-generated SKU from Product Name (only when adding new product)
   const effectiveSku = useMemo(() => {
@@ -247,6 +372,22 @@ export const StockMasterScreen: React.FC<StockMasterScreenProps> = ({
               }`}
             >
               Kulak_Supplier ({supplierLogs.length})
+            </button>
+            <button
+              onClick={() => setSubTab('opname')}
+              className={`px-3.5 py-2 rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
+                subTab === 'opname'
+                  ? 'bg-white text-emerald-800 shadow-xs'
+                  : 'text-slate-500'
+              }`}
+            >
+              <ClipboardCheck className="w-3.5 h-3.5" />
+              Stok Opname
+              {opnameSummary.checkedCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black">
+                  {opnameSummary.checkedCount}
+                </span>
+              )}
             </button>
             <button
               onClick={() => setSubTab('refdata')}
@@ -495,6 +636,423 @@ export const StockMasterScreen: React.FC<StockMasterScreenProps> = ({
                 </tbody>
               </table>
             </div>
+          )}
+        </div>
+      )}
+
+      {/* STOK OPNAME SUB-TAB (ADMIN AUDIT STOK FISIK + SCAN HID + 2-WAY SYNC) */}
+      {subTab === 'opname' && (
+        <div className="flex-1 flex flex-col overflow-hidden p-5 gap-4">
+          {!isAdmin ? (
+            <div className="h-full bg-white rounded-2xl border border-slate-200 flex flex-col items-center justify-center text-center p-8">
+              <Lock className="w-10 h-10 text-amber-500 mb-3" />
+              <h3 className="font-bold text-slate-900">
+                Stok Opname Khusus Admin
+              </h3>
+              <p className="text-xs text-slate-500 mt-1 max-w-sm">
+                Penyesuaian stok fisik &amp; audit selisih nilai modal hanya
+                dapat dilakukan menggunakan akun Admin.
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Top Opname Bar */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <div className="flex items-center gap-2">
+                    <div className="flex p-1 rounded-xl bg-slate-100 text-xs font-bold">
+                      <button
+                        onClick={() => setOpnameView('input')}
+                        className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer transition ${
+                          opnameView === 'input'
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-500'
+                        }`}
+                      >
+                        <ClipboardCheck className="w-3.5 h-3.5 text-emerald-600" />
+                        Hitung Opname Baru
+                      </button>
+                      <button
+                        onClick={() => setOpnameView('history')}
+                        className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer transition ${
+                          opnameView === 'history'
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-500'
+                        }`}
+                      >
+                        <History className="w-3.5 h-3.5 text-slate-600" />
+                        Riwayat Opname ({stockOpnameLogs.length})
+                      </button>
+                    </div>
+
+                    {opnameView === 'input' && (
+                      <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 text-white text-[11px] font-bold">
+                        <Barcode className="w-3.5 h-3.5 text-emerald-400" />
+                        Scan HID = +1 Fisik
+                      </div>
+                    )}
+                  </div>
+
+                  {opnameView === 'input' && (
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <div className="px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-bold text-slate-700">
+                        Dihitung:{' '}
+                        <span className="text-slate-950">
+                          {opnameSummary.checkedCount} SKU
+                        </span>
+                      </div>
+                      <div
+                        className={`px-3 py-1.5 rounded-xl text-xs font-extrabold ${
+                          opnameSummary.totalSelisihQty > 0
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : opnameSummary.totalSelisihQty < 0
+                            ? 'bg-red-100 text-red-800'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        Selisih:{' '}
+                        {opnameSummary.totalSelisihQty > 0 ? '+' : ''}
+                        {opnameSummary.totalSelisihQty} pcs (
+                        {opnameSummary.totalNilaiSelisih > 0 ? '+' : ''}
+                        {formatRupiah(opnameSummary.totalNilaiSelisih)})
+                      </div>
+                      {opnameSummary.checkedCount > 0 && (
+                        <button
+                          onClick={() => {
+                            setOpnameDraft({});
+                            setOpnameNotes({});
+                            setLastOpnameScanSku(null);
+                          }}
+                          className="px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          Reset
+                        </button>
+                      )}
+                      <button
+                        onClick={handleSaveStockOpname}
+                        disabled={opnameSummary.checkedCount === 0}
+                        className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-xs cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        Simpan Stok Opname ({opnameSummary.checkedCount} SKU)
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {opnameView === 'input' && (
+                  <div className="flex items-center gap-3 flex-wrap pt-2 border-t border-slate-100">
+                    <div className="relative w-72">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={opnameSearch}
+                        onChange={(e) => setOpnameSearch(e.target.value)}
+                        placeholder="Cari SKU, nama baju, varian..."
+                        className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:border-emerald-500 focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                    <input
+                      type="text"
+                      value={opnameGlobalNote}
+                      onChange={(e) => setOpnameGlobalNote(e.target.value)}
+                      placeholder="Catatan umum opname (cth: Opname mingguan)"
+                      className="flex-1 min-w-[200px] px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:border-emerald-500 focus:bg-white focus:outline-none"
+                    />
+                    <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={opnameOnlyDiff}
+                        onChange={(e) => setOpnameOnlyDiff(e.target.checked)}
+                        className="rounded border-slate-300 text-emerald-600"
+                      />
+                      Hanya yg berselisih ({opnameSummary.diffItemCount})
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              {opnameView === 'input' ? (
+                <div className="flex-1 bg-white rounded-2xl border border-slate-200 overflow-auto shadow-xs">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-slate-500 border-b border-slate-200 sticky top-0 z-10">
+                      <tr>
+                        <th className="py-3 px-4 font-bold">SKU &amp; Produk</th>
+                        <th className="py-3 px-3 font-bold text-center">
+                          Stok Sistem
+                        </th>
+                        <th className="py-3 px-3 font-bold text-center">
+                          Stok Fisik (Hasil Hitung)
+                        </th>
+                        <th className="py-3 px-3 font-bold text-center">
+                          Selisih
+                        </th>
+                        <th className="py-3 px-3 font-bold text-right">
+                          Dampak Modal
+                        </th>
+                        <th className="py-3 px-4 font-bold">
+                          Catatan Item (Opsional)
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {opnameProducts.map((p) => {
+                        const hasInput = opnameDraft[p.sku] !== undefined;
+                        const fisikVal = hasInput ? opnameDraft[p.sku] : p.stock;
+                        const selisih = hasInput ? fisikVal - p.stock : 0;
+                        const nilaiSelisih = selisih * p.hargaKulak;
+                        const isLastScanned = lastOpnameScanSku === p.sku;
+
+                        return (
+                          <tr
+                            key={p.sku}
+                            className={`transition ${
+                              isLastScanned
+                                ? 'bg-emerald-50/80'
+                                : hasInput && selisih !== 0
+                                ? 'bg-amber-50/50'
+                                : hasInput
+                                ? 'bg-slate-50/60'
+                                : 'hover:bg-slate-50/80'
+                            }`}
+                          >
+                            <td className="py-2.5 px-4">
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className="w-3 h-3 rounded-full border border-black/15 shrink-0"
+                                  style={{ backgroundColor: p.swatchColor }}
+                                />
+                                <div>
+                                  <div className="font-bold text-slate-900">
+                                    <span className="font-mono text-rose-700 mr-1.5">
+                                      {p.sku}
+                                    </span>
+                                    {p.name}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500">
+                                    {p.variant} · HPP {formatRupiah(p.hargaKulak)}
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3 text-center font-extrabold text-slate-700 tabular-nums">
+                              {p.stock} pcs
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <div className="flex items-center justify-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setOpnameDraft((prev) => ({
+                                      ...prev,
+                                      [p.sku]: Math.max(
+                                        0,
+                                        (prev[p.sku] ?? p.stock) - 1
+                                      ),
+                                    }))
+                                  }
+                                  className="w-7 h-7 rounded-lg border border-slate-200 hover:bg-slate-100 flex items-center justify-center cursor-pointer"
+                                >
+                                  <Minus className="w-3.5 h-3.5" />
+                                </button>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  value={hasInput ? opnameDraft[p.sku] : ''}
+                                  placeholder={String(p.stock)}
+                                  onChange={(e) => {
+                                    const raw = e.target.value;
+                                    if (raw === '') {
+                                      setOpnameDraft((prev) => {
+                                        const next = { ...prev };
+                                        delete next[p.sku];
+                                        return next;
+                                      });
+                                      return;
+                                    }
+                                    setOpnameDraft((prev) => ({
+                                      ...prev,
+                                      [p.sku]: Math.max(0, Number(raw) || 0),
+                                    }));
+                                  }}
+                                  className={`w-16 text-center py-1 rounded-lg border font-extrabold tabular-nums focus:outline-none ${
+                                    hasInput
+                                      ? 'border-emerald-500 bg-white text-slate-950'
+                                      : 'border-slate-200 bg-slate-50 text-slate-500'
+                                  }`}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setOpnameDraft((prev) => ({
+                                      ...prev,
+                                      [p.sku]: (prev[p.sku] ?? p.stock) + 1,
+                                    }))
+                                  }
+                                  className="w-7 h-7 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-900 flex items-center justify-center cursor-pointer"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setOpnameDraft((prev) => ({
+                                      ...prev,
+                                      [p.sku]: p.stock,
+                                    }))
+                                  }
+                                  title="Tandai cocok dengan stok sistem"
+                                  className="px-2 h-7 rounded-lg bg-slate-100 hover:bg-emerald-100 text-slate-600 hover:text-emerald-800 text-[10px] font-bold flex items-center gap-0.5 cursor-pointer"
+                                >
+                                  <Check className="w-3 h-3" /> Cocok
+                                </button>
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3 text-center">
+                              {!hasInput ? (
+                                <span className="text-[11px] text-slate-400">
+                                  Belum diisi
+                                </span>
+                              ) : selisih === 0 ? (
+                                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-extrabold text-[10px]">
+                                  0 (Cocok)
+                                </span>
+                              ) : (
+                                <span
+                                  className={`px-2 py-0.5 rounded-full font-extrabold text-[10px] ${
+                                    selisih > 0
+                                      ? 'bg-sky-100 text-sky-800'
+                                      : 'bg-red-100 text-red-800'
+                                  }`}
+                                >
+                                  {selisih > 0 ? `+${selisih}` : selisih} pcs
+                                </span>
+                              )}
+                            </td>
+                            <td
+                              className={`py-2.5 px-3 text-right font-extrabold tabular-nums ${
+                                nilaiSelisih > 0
+                                  ? 'text-sky-700'
+                                  : nilaiSelisih < 0
+                                  ? 'text-red-700'
+                                  : 'text-slate-400'
+                              }`}
+                            >
+                              {hasInput && selisih !== 0
+                                ? `${nilaiSelisih > 0 ? '+' : ''}${formatRupiah(
+                                    nilaiSelisih
+                                  )}`
+                                : '-'}
+                            </td>
+                            <td className="py-2.5 px-4">
+                              <input
+                                type="text"
+                                value={opnameNotes[p.sku] || ''}
+                                onChange={(e) =>
+                                  setOpnameNotes((prev) => ({
+                                    ...prev,
+                                    [p.sku]: e.target.value,
+                                  }))
+                                }
+                                placeholder="cth: selip rak / reject"
+                                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] focus:border-emerald-500 focus:outline-none"
+                              />
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="flex-1 bg-white rounded-2xl border border-slate-200 overflow-auto shadow-xs">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-slate-500 border-b border-slate-200 sticky top-0 z-10">
+                      <tr>
+                        <th className="py-3 px-4 font-bold">ID_Opname</th>
+                        <th className="py-3 px-3 font-bold">Tanggal</th>
+                        <th className="py-3 px-3 font-bold">Petugas</th>
+                        <th className="py-3 px-3 font-bold">Produk</th>
+                        <th className="py-3 px-3 font-bold text-center">
+                          Sistem → Fisik
+                        </th>
+                        <th className="py-3 px-3 font-bold text-center">
+                          Selisih
+                        </th>
+                        <th className="py-3 px-3 font-bold text-right">
+                          Nilai Selisih
+                        </th>
+                        <th className="py-3 px-4 font-bold">Catatan</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {stockOpnameLogs.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={8}
+                            className="py-10 text-center text-slate-400"
+                          >
+                            Belum ada riwayat stok opname.
+                          </td>
+                        </tr>
+                      ) : (
+                        stockOpnameLogs.map((o) => (
+                          <tr key={o.idOpname} className="hover:bg-slate-50">
+                            <td className="py-2.5 px-4 font-mono font-bold text-slate-700">
+                              {o.idOpname}
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-500">
+                              {o.tanggal}
+                            </td>
+                            <td className="py-2.5 px-3 font-semibold text-slate-700">
+                              {o.petugas}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <span className="font-mono font-bold mr-1.5">
+                                {o.sku}
+                              </span>
+                              {o.namaBaju}
+                            </td>
+                            <td className="py-2.5 px-3 text-center font-mono tabular-nums">
+                              {o.stokSistem} → <strong>{o.stokFisik}</strong>
+                            </td>
+                            <td className="py-2.5 px-3 text-center">
+                              <span
+                                className={`px-2 py-0.5 rounded-full font-extrabold text-[10px] ${
+                                  o.selisih > 0
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : o.selisih < 0
+                                    ? 'bg-red-100 text-red-800'
+                                    : 'bg-slate-100 text-slate-600'
+                                }`}
+                              >
+                                {o.selisih > 0 ? `+${o.selisih}` : o.selisih}
+                              </span>
+                            </td>
+                            <td
+                              className={`py-2.5 px-3 text-right font-extrabold tabular-nums ${
+                                o.nilaiSelisih > 0
+                                  ? 'text-emerald-700'
+                                  : o.nilaiSelisih < 0
+                                  ? 'text-red-700'
+                                  : 'text-slate-500'
+                              }`}
+                            >
+                              {o.nilaiSelisih > 0 ? '+' : ''}
+                              {formatRupiah(o.nilaiSelisih)}
+                            </td>
+                            <td className="py-2.5 px-4 text-slate-600">
+                              {o.catatan || '-'}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
           )}
         </div>
       )}

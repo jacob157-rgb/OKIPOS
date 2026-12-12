@@ -24,6 +24,7 @@ import {
   NavTab,
   PaymentMethod,
   Product,
+  StockOpnameLog,
   SupplierPurchaseLog,
   Transaction,
   TransactionDetail,
@@ -98,6 +99,7 @@ interface CachedAppState {
   transactions?: Transaction[];
   consignments?: ConsignmentNote[];
   supplierLogs?: SupplierPurchaseLog[];
+  stockOpnameLogs?: StockOpnameLog[];
 }
 
 function loadCachedState(): CachedAppState {
@@ -310,6 +312,19 @@ export function App() {
       ? initialCache.current.supplierLogs
       : INITIAL_SUPPLIER_LOGS
   );
+  const [stockOpnameLogs, setStockOpnameLogs] = useState<StockOpnameLog[]>(() =>
+    Array.isArray(initialCache.current.stockOpnameLogs)
+      ? initialCache.current.stockOpnameLogs
+      : []
+  );
+
+  // Live synchronous refs to prevent React 19 state updater batching from dropping sync ops on rapid taps (e.g. Retur +/-)
+  const productsRef = useRef<Product[]>(products);
+  productsRef.current = products;
+  const consignmentsRef = useRef<ConsignmentNote[]>(consignments);
+  consignmentsRef.current = consignments;
+  const stockOpnameLogsRef = useRef<StockOpnameLog[]>(stockOpnameLogs);
+  stockOpnameLogsRef.current = stockOpnameLogs;
 
   // Persistent 2-way Google Sheets sync queue & status
   const [syncQueue, setSyncQueue] = useState<SyncOperation[]>(loadSyncQueue);
@@ -337,6 +352,7 @@ export function App() {
         transactions,
         consignments,
         supplierLogs,
+        stockOpnameLogs,
       };
       localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify(cache));
     } catch {
@@ -350,6 +366,7 @@ export function App() {
     transactions,
     consignments,
     supplierLogs,
+    stockOpnameLogs,
   ]);
 
   const [receiptPreview, setReceiptPreview] = useState<{
@@ -439,7 +456,9 @@ export function App() {
   // Capture HID scans even when on Login screen, Settings, or Debug Drawer so hardware test works anywhere
   useEffect(() => {
     const isHandledByActiveScreen =
-      session !== null && (activeTab === 'pos' || activeTab === 'retur') && !debugOpen;
+      session !== null &&
+      (activeTab === 'pos' || activeTab === 'retur' || activeTab === 'stock') &&
+      !debugOpen;
     if (isHandledByActiveScreen) return;
 
     const controller = createHidScannerController({
@@ -503,6 +522,7 @@ export function App() {
       const merged = mergePendingOpsOnSnapshot(snapshot, remainingOps);
       // Only replace local products if sheet already has rows (don't wipe seed before bootstrap)
       if (merged.products.length > 0) {
+        productsRef.current = merged.products;
         setProducts(merged.products);
       }
       if (merged.variants.length > 0) {
@@ -514,10 +534,20 @@ export function App() {
       if (merged.bakuls.length > 0) {
         setBakuls(merged.bakuls);
       }
-      if (merged.products.length > 0 || merged.transactions.length > 0) {
+      if (
+        merged.products.length > 0 ||
+        merged.transactions.length > 0 ||
+        merged.supplierLogs.length > 0 ||
+        (merged.stockOpnameLogs && merged.stockOpnameLogs.length > 0)
+      ) {
         setTransactions(merged.transactions);
+        consignmentsRef.current = merged.consignments;
         setConsignments(merged.consignments);
         setSupplierLogs(merged.supplierLogs);
+        if (Array.isArray(merged.stockOpnameLogs)) {
+          stockOpnameLogsRef.current = merged.stockOpnameLogs;
+          setStockOpnameLogs(merged.stockOpnameLogs);
+        }
       }
       if (merged.pins && (merged.pins.adminPin || merged.pins.kasirPin)) {
         setConfig((prev) => ({
@@ -657,6 +687,18 @@ export function App() {
         }
       } finally {
         syncInFlightRef.current = false;
+        // If new local ops (e.g. rapid Retur +/- clicks) were queued while this sync was in flight,
+        // flush them immediately instead of waiting for the next 8-second poll!
+        if (
+          syncQueueRef.current.length > 0 &&
+          config.isOnline &&
+          config.syncWebAppUrl.trim()
+        ) {
+          if (flushTimerRef.current) window.clearTimeout(flushTimerRef.current);
+          flushTimerRef.current = window.setTimeout(() => {
+            void runTwoWaySync();
+          }, 220);
+        }
       }
     },
     [
@@ -704,6 +746,14 @@ export function App() {
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [config.syncWebAppUrl, config.isOnline, runTwoWaySync]);
+
+  // Instant live pull when switching to Analytics, Retur, or Stock tab so dashboard stays directly updated
+  useEffect(() => {
+    if (!session || !config.syncWebAppUrl.trim() || !config.isOnline) return;
+    if (activeTab === 'analytics' || activeTab === 'retur' || activeTab === 'stock') {
+      void runTwoWaySync();
+    }
+  }, [activeTab, session, config.syncWebAppUrl, config.isOnline, runTwoWaySync]);
 
   // Forward important hardware/app/error logs to Google Sheets tab "System_Log" in batches
   useEffect(() => {
@@ -801,33 +851,28 @@ export function App() {
 
   const handleBindBarcodeToProduct = (sku: string, barcode: string) => {
     const clean = barcode.trim().toUpperCase();
-    let updatedProduct: Product | null = null;
-    setProducts((prev) => {
-      const next = prev.map((p) => {
-        if (p.sku === sku) {
-          updatedProduct = { ...p, barcode: clean };
-          return updatedProduct;
-        }
-        return p;
+    const targetProd = productsRef.current.find((p) => p.sku === sku);
+    if (!targetProd) return;
+    const updatedProduct: Product = { ...targetProd, barcode: clean };
+    const nextProducts = productsRef.current.map((p) =>
+      p.sku === sku ? updatedProduct : p
+    );
+    productsRef.current = nextProducts;
+    setProducts(nextProducts);
+    try {
+      const map: Record<string, string> = {};
+      nextProducts.forEach((p) => {
+        if (p.barcode) map[p.sku] = p.barcode;
       });
-      try {
-        const map: Record<string, string> = {};
-        next.forEach((p) => {
-          if (p.barcode) map[p.sku] = p.barcode;
-        });
-        localStorage.setItem(BARCODE_BINDINGS_STORAGE_KEY, JSON.stringify(map));
-      } catch {
-        // ignore storage errors
-      }
-      return next;
-    });
-    if (updatedProduct) {
-      enqueueSyncOp(
-        'UPSERT_PRODUCT',
-        `Bind barcode ${sku}`,
-        updatedProduct as unknown as Record<string, unknown>
-      );
+      localStorage.setItem(BARCODE_BINDINGS_STORAGE_KEY, JSON.stringify(map));
+    } catch {
+      // ignore storage errors
     }
+    enqueueSyncOp(
+      'UPSERT_PRODUCT',
+      `Bind barcode ${sku}`,
+      updatedProduct as unknown as Record<string, unknown>
+    );
     emitDebugLog('HID', `Bound physical barcode "${clean}" -> SKU ${sku}`);
   };
 
@@ -979,39 +1024,64 @@ export function App() {
     return newTrx;
   };
 
-  // Retur Bakul: increment qtyRetur and automatically add stock back to Master_Produk!
+  // Retur Bakul: compute delta synchronously via ref so React 19 batching NEVER drops sync ops!
   const handleReturItem = (idTitipan: string, sku: string, delta: number) => {
-    let actualDelta = 0;
-    setConsignments((prev) =>
-      prev.map((note) => {
-        if (note.idTitipan !== idTitipan || note.status !== 'AKTIF') return note;
-        return {
-          ...note,
-          items: note.items.map((item) => {
-            if (item.sku !== sku) return item;
-            const nextRetur = Math.min(
-              item.qtyAmbil,
-              Math.max(0, item.qtyRetur + delta)
-            );
-            actualDelta = nextRetur - item.qtyRetur;
-            return { ...item, qtyRetur: nextRetur };
-          }),
-        };
-      })
+    const targetId = idTitipan.trim().toUpperCase();
+    const targetSku = sku.trim().toUpperCase();
+    const prevNote = consignmentsRef.current.find(
+      (n) => n.idTitipan.trim().toUpperCase() === targetId
     );
+    if (!prevNote || prevNote.status !== 'AKTIF') return;
 
-    if (actualDelta !== 0) {
-      setProducts((prev) =>
-        prev.map((p) =>
-          p.sku === sku ? { ...p, stock: Math.max(0, p.stock + actualDelta) } : p
-        )
-      );
-      enqueueSyncOp('RETUR_ITEM', `Retur ${sku} (${actualDelta > 0 ? '+' : ''}${actualDelta})`, {
-        idTitipan,
-        sku,
+    const targetItem = prevNote.items.find(
+      (i) => i.sku.trim().toUpperCase() === targetSku
+    );
+    if (!targetItem) return;
+
+    const nextRetur = Math.min(
+      targetItem.qtyAmbil,
+      Math.max(0, targetItem.qtyRetur + delta)
+    );
+    const actualDelta = nextRetur - targetItem.qtyRetur;
+    if (actualDelta === 0) return;
+
+    const preDeltaNoteSnapshot: ConsignmentNote = {
+      ...prevNote,
+      items: prevNote.items.map((i) => ({ ...i })),
+    };
+
+    const nextConsignments = consignmentsRef.current.map((note) => {
+      if (note.idTitipan.trim().toUpperCase() !== targetId) return note;
+      return {
+        ...note,
+        items: note.items.map((item) =>
+          item.sku.trim().toUpperCase() === targetSku
+            ? { ...item, qtyRetur: nextRetur }
+            : item
+        ),
+      };
+    });
+    consignmentsRef.current = nextConsignments;
+    setConsignments(nextConsignments);
+
+    const nextProducts = productsRef.current.map((p) =>
+      p.sku.trim().toUpperCase() === targetSku
+        ? { ...p, stock: Math.max(0, p.stock + actualDelta) }
+        : p
+    );
+    productsRef.current = nextProducts;
+    setProducts(nextProducts);
+
+    enqueueSyncOp(
+      'RETUR_ITEM',
+      `Retur ${targetSku} (${actualDelta > 0 ? '+' : ''}${actualDelta})`,
+      {
+        idTitipan: prevNote.idTitipan,
+        sku: targetItem.sku,
         delta: actualDelta,
-      });
-    }
+        noteSnapshot: preDeltaNoteSnapshot,
+      }
+    );
   };
 
   const handleSettleConsignment = (
@@ -1019,26 +1089,102 @@ export function App() {
     method: 'CASH' | 'QRIS'
   ): ConsignmentNote | undefined => {
     const settledAt = formatIndonesianDateTime();
-    let updated: ConsignmentNote | undefined;
-    setConsignments((prev) =>
-      prev.map((note) => {
-        if (note.idTitipan !== idTitipan) return note;
-        updated = {
-          ...note,
-          status: 'LUNAS',
-          settledMethod: method,
-          settledAt,
-        };
-        return updated;
-      })
+    const targetId = idTitipan.trim().toUpperCase();
+    const existing = consignmentsRef.current.find(
+      (n) => n.idTitipan.trim().toUpperCase() === targetId
     );
-    enqueueSyncOp('SETTLE_CONSIGNMENT', `Pelunasan ${idTitipan} (${method})`, {
-      idTitipan,
+    if (!existing) return undefined;
+    const updated: ConsignmentNote = {
+      ...existing,
+      status: 'LUNAS',
+      settledMethod: method,
+      settledAt,
+    };
+    const nextConsignments = consignmentsRef.current.map((note) =>
+      note.idTitipan.trim().toUpperCase() === targetId ? updated : note
+    );
+    consignmentsRef.current = nextConsignments;
+    setConsignments(nextConsignments);
+    enqueueSyncOp('SETTLE_CONSIGNMENT', `Pelunasan ${existing.idTitipan} (${method})`, {
+      idTitipan: existing.idTitipan,
       method,
       settledAt,
     });
-    showToast(`Konsinyasi ${idTitipan} berhasil DILUNASI via ${method}!`, 'success');
+    showToast(`Konsinyasi ${existing.idTitipan} berhasil DILUNASI via ${method}!`, 'success');
     return updated;
+  };
+
+  const handleSubmitStockOpname = (payload: {
+    items: Array<{ sku: string; stokFisik: number; catatan: string }>;
+  }) => {
+    if (payload.items.length === 0) return;
+    const deviceTag = syncStatus.deviceId.replace(/^TAB-/, '').slice(0, 2);
+    const dateStamp = new Date().toISOString().slice(2, 10).replace(/-/g, '');
+    const tanggal = formatIndonesianDateTime();
+    const petugas = session?.name || 'Admin';
+    const baseSeq = stockOpnameLogsRef.current.length;
+
+    const entries: StockOpnameLog[] = [];
+    const deltaMap = new Map<string, number>();
+
+    payload.items.forEach((item, idx) => {
+      const prod = productsRef.current.find(
+        (p) => p.sku.trim().toUpperCase() === item.sku.trim().toUpperCase()
+      );
+      if (!prod) return;
+      const stokSistem = prod.stock;
+      const stokFisik = Math.max(0, Number(item.stokFisik) || 0);
+      const selisih = stokFisik - stokSistem;
+      const nilaiSelisih = selisih * prod.hargaKulak;
+      const rand = Math.random().toString(36).slice(2, 5).toUpperCase();
+      entries.push({
+        idOpname: `OPN-${dateStamp}-${String(baseSeq + idx + 1).padStart(
+          2,
+          '0'
+        )}-${deviceTag}${rand}`,
+        tanggal,
+        petugas,
+        sku: prod.sku,
+        namaBaju: prod.name,
+        variant: prod.variant,
+        stokSistem,
+        stokFisik,
+        selisih,
+        nilaiSelisih,
+        catatan: item.catatan || 'Stok opname',
+      });
+      if (selisih !== 0) {
+        deltaMap.set(prod.sku.trim().toUpperCase(), selisih);
+      }
+    });
+
+    if (entries.length === 0) return;
+
+    const nextProducts = productsRef.current.map((p) => {
+      const d = deltaMap.get(p.sku.trim().toUpperCase());
+      if (d === undefined) return p;
+      return { ...p, stock: Math.max(0, p.stock + d) };
+    });
+    productsRef.current = nextProducts;
+    setProducts(nextProducts);
+
+    const nextLogs = [...entries, ...stockOpnameLogsRef.current];
+    stockOpnameLogsRef.current = nextLogs;
+    setStockOpnameLogs(nextLogs);
+
+    enqueueSyncOp('STOCK_OPNAME', `Stok Opname ${entries.length} SKU`, {
+      entries,
+    });
+    const adjustedCount = entries.filter((e) => e.selisih !== 0).length;
+    queueSheetLog(
+      'INFO',
+      'OPNAME',
+      `Stok Opname disimpan (${entries.length} SKU diperiksa, ${adjustedCount} SKU disesuaikan)`
+    );
+    showToast(
+      `Stok Opname tersimpan (${entries.length} SKU diperiksa, ${adjustedCount} disesuaikan) & disinkronkan!`,
+      'success'
+    );
   };
 
   const handleRecordSupplierKulak = (payload: {
@@ -1551,12 +1697,16 @@ export function App() {
                     suppliers={suppliers}
                     bakuls={bakuls}
                     supplierLogs={supplierLogs}
+                    stockOpnameLogs={stockOpnameLogs}
                     onRecordSupplierKulak={handleRecordSupplierKulak}
+                    onSubmitStockOpname={handleSubmitStockOpname}
                     onAddProduct={handleAddProduct}
                     onUpdateProduct={handleUpdateProduct}
                     onAddVariant={handleAddVariant}
                     onAddSupplier={handleAddSupplier}
                     onAddBakul={handleAddBakul}
+                    onToast={showToast}
+                    onBarcodeScanned={setLastScannedCode}
                   />
                 )}
                 {activeTab === 'labels' && (
@@ -1574,6 +1724,10 @@ export function App() {
                     products={products}
                     transactions={transactions}
                     consignments={consignments}
+                    supplierLogs={supplierLogs}
+                    stockOpnameLogs={stockOpnameLogs}
+                    syncStatus={syncStatus}
+                    onSyncNow={handleSyncNow}
                     onShowReceipt={openReceiptForTrx}
                   />
                 )}
@@ -1588,6 +1742,7 @@ export function App() {
                     transactions={transactions}
                     consignments={consignments}
                     supplierLogs={supplierLogs}
+                    stockOpnameLogs={stockOpnameLogs}
                     bleState={bleState}
                     lastScannedCode={lastScannedCode}
                     syncStatus={syncStatus}

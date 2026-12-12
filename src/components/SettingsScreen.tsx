@@ -30,6 +30,7 @@ import {
   AppConfig,
   ConsignmentNote,
   Product,
+  StockOpnameLog,
   SupplierPurchaseLog,
   Transaction,
   UserSession,
@@ -45,6 +46,7 @@ interface SettingsScreenProps {
   transactions: Transaction[];
   consignments: ConsignmentNote[];
   supplierLogs: SupplierPurchaseLog[];
+  stockOpnameLogs: StockOpnameLog[];
   bleState: BlePrinterState;
   lastScannedCode: string | null;
   syncStatus: SyncStatusInfo;
@@ -75,6 +77,7 @@ const SHEET_TABS = [
   'Master_Supplier',
   'Master_Bakul',
   'Kulak_Supplier',
+  'Stok_Opname',
   'Transaksi',
   'Konsinyasi_Bakul',
   'System_Log',
@@ -90,6 +93,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   transactions,
   consignments,
   supplierLogs,
+  stockOpnameLogs,
   bleState,
   lastScannedCode,
   syncStatus,
@@ -536,6 +540,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 ID_Kulak | Tanggal | Supplier | Kode_SKU | Nama_Baju | Qty_Masuk | Harga_Kulak | Total_Modal
               </div>
               <div className="text-slate-500">Total log barang masuk: {supplierLogs.length} catatan</div>
+            </div>
+          )}
+          {activeSheet === 'Stok_Opname' && (
+            <div>
+              <div className="font-bold text-emerald-800 mb-1">
+                ID_Opname | Tanggal | Petugas | Kode_SKU | Nama_Baju | Varian | Stok_Sistem | Stok_Fisik | Selisih | Nilai_Selisih | Catatan
+              </div>
+              <div className="text-slate-500">Total log stok opname: {stockOpnameLogs.length} catatan</div>
             </div>
           )}
           {activeSheet === 'Transaksi' && (

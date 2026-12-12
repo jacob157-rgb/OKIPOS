@@ -101,6 +101,20 @@ export interface SupplierPurchaseLog {
   totalModal: number;
 }
 
+export interface StockOpnameLog {
+  idOpname: string;
+  tanggal: string;
+  petugas: string;
+  sku: string;
+  namaBaju: string;
+  variant: string;
+  stokSistem: number;
+  stokFisik: number;
+  selisih: number; // stokFisik - stokSistem
+  nilaiSelisih: number; // selisih * hargaKulak
+  catatan: string;
+}
+
 export type EncryptionMap = Record<string, string>; // Legacy map kept for compatibility
 
 export interface BakulCodeConfig {

@@ -43,6 +43,19 @@ var HEADERS = {
     'Harga_Kulak',
     'Total_Modal',
   ],
+  Stok_Opname: [
+    'ID_Opname',
+    'Tanggal',
+    'Petugas',
+    'Kode_SKU',
+    'Nama_Baju',
+    'Varian',
+    'Stok_Sistem',
+    'Stok_Fisik',
+    'Selisih',
+    'Nilai_Selisih',
+    'Catatan',
+  ],
   Transaksi: [
     'No_Nota',
     'Waktu',
@@ -467,6 +480,48 @@ function applySingleOp(op, deviceId) {
     return;
   }
 
+  if (op.type === 'STOCK_OPNAME') {
+    var oSh = ensureSheet('Stok_Opname');
+    var entries = Array.isArray(p.entries) ? p.entries : [];
+    var appliedCount = 0;
+    for (var m = 0; m < entries.length; m++) {
+      var ent = entries[m];
+      if (!ent || !ent.idOpname || !ent.sku) continue;
+      if (findRowByFirstCol(oSh, ent.idOpname) !== -1) continue;
+      var deltaQty = Number(ent.selisih) || 0;
+      oSh.appendRow([
+        ent.idOpname,
+        ent.tanggal || Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd/MM/yyyy HH:mm'),
+        ent.petugas || 'Admin',
+        String(ent.sku).trim().toUpperCase(),
+        ent.namaBaju || '',
+        ent.variant || '',
+        Number(ent.stokSistem) || 0,
+        Number(ent.stokFisik) || 0,
+        deltaQty,
+        Number(ent.nilaiSelisih) || 0,
+        ent.catatan || '',
+      ]);
+      if (deltaQty !== 0) {
+        adjustProductStockDelta(ent.sku, deltaQty);
+      }
+      appliedCount++;
+    }
+    if (appliedCount > 0) {
+      appendSystemLogs(
+        [
+          {
+            level: 'INFO',
+            category: 'OPNAME',
+            message: 'Stok Opname dicatat untuk ' + appliedCount + ' SKU',
+          },
+        ],
+        deviceId
+      );
+    }
+    return;
+  }
+
   if (op.type === 'SALE') {
     var trx = p.transaction;
     if (!trx || !trx.noNota) return;
@@ -537,13 +592,30 @@ function applySingleOp(op, deviceId) {
   if (op.type === 'RETUR_ITEM') {
     var cSh2 = ensureSheet('Konsinyasi_Bakul');
     var cRow = findRowByFirstCol(cSh2, p.idTitipan);
+    if (cRow === -1 && p.noteSnapshot && p.noteSnapshot.idTitipan) {
+      var snap = p.noteSnapshot;
+      cSh2.appendRow([
+        snap.idTitipan,
+        snap.noNotaAsal || '',
+        snap.tanggalAmbil || '',
+        snap.namaBakul || '',
+        Number(snap.dpAmount) || 0,
+        snap.status || 'AKTIF',
+        snap.settledMethod || '',
+        snap.settledAt || '',
+        JSON.stringify(snap.items || []),
+        nowIso,
+      ]);
+      cRow = cSh2.getLastRow();
+    }
     if (cRow === -1) return;
-    var status = String(cSh2.getRange(cRow, 6).getValue());
+    var status = String(cSh2.getRange(cRow, 6).getValue()).trim().toUpperCase();
     if (status !== 'AKTIF') return;
     var items = JSON.parse(String(cSh2.getRange(cRow, 9).getValue() || '[]'));
     var actualDelta = 0;
+    var targetSku = String(p.sku || '').trim().toUpperCase();
     for (var k = 0; k < items.length; k++) {
-      if (String(items[k].sku).toUpperCase() === String(p.sku).toUpperCase()) {
+      if (String(items[k].sku || '').trim().toUpperCase() === targetSku) {
         var prevRetur = Number(items[k].qtyRetur) || 0;
         var qtyAmbil = Number(items[k].qtyAmbil) || 0;
         var nextRetur = Math.min(qtyAmbil, Math.max(0, prevRetur + Number(p.delta || 0)));
@@ -554,7 +626,7 @@ function applySingleOp(op, deviceId) {
     if (actualDelta !== 0) {
       cSh2.getRange(cRow, 9).setValue(JSON.stringify(items));
       cSh2.getRange(cRow, 10).setValue(nowIso);
-      adjustProductStockDelta(p.sku, actualDelta);
+      adjustProductStockDelta(targetSku, actualDelta);
     }
     return;
   }
@@ -682,6 +754,30 @@ function formatSheetDateCell(val) {
     }
   }
 
+  // 3b. Stok_Opname
+  var oSh = ensureSheet('Stok_Opname');
+  var stockOpnameLogs = [];
+  if (oSh.getLastRow() > 1) {
+    var oVals = oSh.getRange(2, 1, oSh.getLastRow() - 1, 11).getValues();
+    for (var o = oVals.length - 1; o >= 0; o--) {
+      var orow = oVals[o];
+      if (!orow[0]) continue;
+      stockOpnameLogs.push({
+        idOpname: String(orow[0]),
+        tanggal: formatSheetDateCell(orow[1]),
+        petugas: String(orow[2] || 'Admin'),
+        sku: String(orow[3] || '').trim().toUpperCase(),
+        namaBaju: String(orow[4] || ''),
+        variant: String(orow[5] || ''),
+        stokSistem: Number(orow[6]) || 0,
+        stokFisik: Number(orow[7]) || 0,
+        selisih: Number(orow[8]) || 0,
+        nilaiSelisih: Number(orow[9]) || 0,
+        catatan: String(orow[10] || ''),
+      });
+    }
+  }
+
   // 4. Transaksi
   var tSh = ensureSheet('Transaksi');
   var transactions = [];
@@ -775,6 +871,7 @@ function formatSheetDateCell(val) {
     suppliers: suppliers,
     bakuls: bakuls,
     supplierLogs: supplierLogs,
+    stockOpnameLogs: stockOpnameLogs,
     transactions: transactions,
     consignments: consignments,
     pins: pins,
