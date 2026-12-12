@@ -4,7 +4,7 @@
 
 **Aplikasi Kasir Tablet Android (POS), Manajemen Stok 3 Tingkat Harga, Konsinyasi Bakul, Cetak Struk 57mm & Label QR 30×20mm (Bluetooth SPP), serta Sinkronisasi 2-Arah Google Sheets**
 
-![Version](https://img.shields.io/badge/version-1.2.1-e11d48?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.2.2-e11d48?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Android%20Tablet%20(Landscape)-0f172a?style=flat-square)
 ![Stack](https://img.shields.io/badge/stack-React%2019%20%C2%B7%20Vite%206%20%C2%B7%20Tailwind%204%20%C2%B7%20Android%20SPP-0284c7?style=flat-square)
 ![Sync](https://img.shields.io/badge/sync-Google%20Sheets%202--Way%20Atomic-059669?style=flat-square)
@@ -43,7 +43,7 @@
 - **Remote Troubleshooting (`System_Log`)**
   - Error aplikasi, status printer Bluetooth SPP, login, & sinkronisasi otomatis dicatat ke worksheet `System_Log` di Google Sheets.
 
-> 📘 **Baru pertama kali setup?** Baca panduan lengkap mulai dari 0 (termasuk setup Google Sheets, keamanan credential `.env.local`, keystore signing, & GitHub Secrets) di **[`docs/TUTORIAL_DARI_NOL.md`](docs/TUTORIAL_DARI_NOL.md)**.
+> 📘 **Baru pertama kali setup?** Baca panduan lengkap mulai dari 0 (dari install APK pertama, setup Google Sheets + Apps Script, auto-ganti nama toko dari nama Sheet, sampai 4 GitHub Secrets khusus Auto-Update) di **[`docs/TUTORIAL_DARI_NOL.md`](docs/TUTORIAL_DARI_NOL.md)**.
 
 ---
 
@@ -74,17 +74,18 @@
 
 ## 🔄 Setup Sinkronisasi 2-Arah Google Sheets
 
-1. Buka Google Spreadsheet toko Anda.
+1. Buat **Google Spreadsheet** baru lalu beri **nama file Spreadsheet sesuai Nama Toko Anda** *(ganti nama file Google Sheet otomatis mengubah Nama Toko di semua tablet dalam ~8 detik!)*.
 2. Klik menu **Extensions → Apps Script**.
-3. Hapus isi editor bawaan, lalu salin seluruh kode dari [`google-apps-script/Code.gs`](google-apps-script/Code.gs) dan klik **Save**.
+3. Hapus isi editor bawaan, salin seluruh kode dari [`google-apps-script/Code.gs`](google-apps-script/Code.gs), ubah `SYNC_TOKEN` ke token rahasia Anda, lalu klik **Save**.
 4. Klik **Deploy → New deployment**:
    - **Type**: `Web app`
    - **Execute as**: `Me`
    - **Who has access**: `Anyone`
-5. Salin **Web App URL** (`https://script.google.com/macros/s/.../exec`), buka OKIPOS → tab **Perangkat**, lalu tempel di kolom **URL Google Apps Script Web App** pada **kedua tablet** (Tab Admin & Tab Kasir).
+5. Salin **Web App URL** (`https://script.google.com/macros/s/.../exec`), buka OKIPOS → tab **Perangkat**, lalu tempel **URL Web App** & **Sync Token** pada **kedua tablet** (Tab Admin & Tab Kasir). **ID Sheet** & **Nama Toko** akan otomatis terisi!
 6. Tekan tombol **Isi Sheet Awal** satu kali (hanya saat spreadsheet masih kosong) untuk otomatis membuat 11 worksheet (`Master_Produk`, `Master_Varian`, `Master_Supplier`, `Master_Bakul`, `Kulak_Supplier`, `Transaksi`, `Detail_Transaksi`, `Konsinyasi_Bakul`, `_Sync_Ops`, `_App_Config`, `System_Log`).
 
-> Edit nama baju/harga/stok langsung di Google Sheet akan otomatis masuk ke semua tablet dalam ~8 detik, dan setiap transaksi/edit di tablet langsung masuk ke Sheet secara atomik.
+> Edit nama file Spreadsheet, nama baju, harga, atau stok langsung di Google Sheet akan otomatis masuk ke semua tablet dalam ~8 detik, dan setiap transaksi/edit di tablet langsung masuk ke Sheet secara atomik.
+> **Keamanan:** Kredensial Spreadsheet cukup disimpan lokal di tab **Perangkat** pada tablet (tidak pernah disimpan di GitHub Secrets maupun tertanam di APK rilis).
 
 ---
 
@@ -109,14 +110,14 @@ Hasil APK berada di `android/app/build/outputs/apk/debug/app-debug.apk`.
 
 ## 📦 Cara Rilis & Auto-Update via GitHub Releases
 
-Repository ini sudah dilengkapi GitHub Actions workflow [`.github/workflows/release-apk.yml`](.github/workflows/release-apk.yml). Setiap kali Anda mendorong tag versi baru (misal `v1.2.0`):
+Repository ini sudah dilengkapi GitHub Actions workflow [`.github/workflows/release-apk.yml`](.github/workflows/release-apk.yml). Cukup pasang **4 GitHub Secrets signing keystore** (`OKIPOS_KEYSTORE_B64`, `OKIPOS_STORE_PASS`, `OKIPOS_KEY_PASS`, `OKIPOS_KEY_ALIAS`) — **tanpa kredensial Spreadsheet** — lalu dorong tag versi baru (misal `v1.2.2`):
 
 ```bash
-git tag v1.2.0
-git push origin v1.2.0
+git tag v1.2.2
+git push origin v1.2.2
 ```
 
-GitHub Actions otomatis mem-build APK dan mempublikasikan **GitHub Release** beserta file `OKIPOS-v1.2.0.apk`. Semua tablet OKIPOS akan langsung menampilkan notifikasi **Update v1.2.0** dan bisa mengunduh serta memasang pembaruan langsung dari aplikasi.
+GitHub Actions otomatis mem-build APK dan mempublikasikan **GitHub Release** beserta file `OKIPOS-v1.2.2.apk`. Semua tablet OKIPOS akan langsung menampilkan notifikasi **Update v1.2.2** dan bisa mengunduh serta memasang pembaruan langsung dari aplikasi tanpa menghapus pengaturan Spreadsheet di tablet.
 
 ---
 

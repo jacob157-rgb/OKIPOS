@@ -40,10 +40,6 @@ jobs:
           cache: 'npm'
 
       - name: Install & Build Web App
-        env:
-          VITE_SPREADSHEET_ID: ${{ secrets.VITE_SPREADSHEET_ID }}
-          VITE_SYNC_WEBAPP_URL: ${{ secrets.VITE_SYNC_WEBAPP_URL }}
-          VITE_SYNC_TOKEN: ${{ secrets.VITE_SYNC_TOKEN }}
         run: |
           npm ci
           sed -i "s/export const WEB_APP_VERSION = '.*';/export const WEB_APP_VERSION = '${{ steps.ver.outputs.version }}';/" src/utils/appUpdater.ts

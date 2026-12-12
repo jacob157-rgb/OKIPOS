@@ -268,6 +268,9 @@ export function App() {
     } catch {
       // ignore
     }
+    if (config.storeName.trim()) {
+      document.title = `${config.storeName.trim()} — OKIPOS`;
+    }
   }, [config.storeName, config.storeAddress, config.labelBrand]);
 
   const initialCache = useRef<CachedAppState>(loadCachedState());
@@ -523,16 +526,19 @@ export function App() {
           kasirPin: merged.pins?.kasirPin || prev.kasirPin,
         }));
       }
+      const nextSpreadsheetId = merged.spreadsheetId?.trim();
+      const nextStoreName =
+        merged.storeProfile?.storeName?.trim() || merged.sheetName?.trim();
       if (
-        merged.storeProfile &&
-        (merged.storeProfile.storeName !== undefined ||
-          merged.storeProfile.storeAddress !== undefined ||
-          merged.storeProfile.labelBrand !== undefined)
+        nextSpreadsheetId ||
+        nextStoreName ||
+        merged.storeProfile?.storeAddress !== undefined ||
+        merged.storeProfile?.labelBrand !== undefined
       ) {
         setConfig((prev) => ({
           ...prev,
-          storeName:
-            merged.storeProfile?.storeName?.trim() || prev.storeName,
+          spreadsheetId: nextSpreadsheetId || prev.spreadsheetId,
+          storeName: nextStoreName || prev.storeName,
           storeAddress:
             merged.storeProfile?.storeAddress !== undefined
               ? merged.storeProfile.storeAddress

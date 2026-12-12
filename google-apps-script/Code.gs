@@ -415,7 +415,29 @@ function applySingleOp(op, deviceId) {
         cfgSh2.getRange(rIdx, 2, 1, 2).setValues([[cleanVal, nowIso]]);
       }
     };
-    if (p.storeName !== undefined) upsertTextCfg('storeName', p.storeName);
+    if (p.storeName !== undefined) {
+      var cleanStoreName = String(p.storeName || '').trim();
+      if (cleanStoreName) {
+        upsertTextCfg('storeName', cleanStoreName);
+        try {
+          var activeSs = getSS();
+          if (activeSs.getName() !== cleanStoreName) {
+            activeSs.rename(cleanStoreName);
+          }
+        } catch (renameErr) {
+          appendSystemLogs(
+            [
+              {
+                level: 'WARN',
+                category: 'CONFIG',
+                message: 'Gagal rename nama Spreadsheet: ' + String(renameErr),
+              },
+            ],
+            deviceId
+          );
+        }
+      }
+    }
     if (p.storeAddress !== undefined) upsertTextCfg('storeAddress', p.storeAddress);
     if (p.labelBrand !== undefined) upsertTextCfg('labelBrand', p.labelBrand);
     appendSystemLogs(
@@ -721,6 +743,9 @@ function formatSheetDateCell(val) {
   }
 
   // 6. _App_Config (PIN & Profil Toko sinkronisasi antar tablet)
+  var ss = getSS();
+  var sheetName = String(ss.getName() || '').trim();
+  var spreadsheetId = String(ss.getId() || '').trim();
   var cfgSh = ensureSheet('_App_Config');
   var pins = {};
   var storeProfile = {};
@@ -737,7 +762,14 @@ function formatSheetDateCell(val) {
     }
   }
 
+  // Ganti nama file Google Spreadsheet otomatis mengganti Nama Toko di semua tablet
+  if (sheetName) {
+    storeProfile.storeName = sheetName;
+  }
+
   return {
+    spreadsheetId: spreadsheetId,
+    sheetName: sheetName,
     products: products,
     variants: variants,
     suppliers: suppliers,

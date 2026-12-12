@@ -27,6 +27,8 @@ export interface SyncOperation {
 }
 
 export interface SheetSnapshot {
+  spreadsheetId?: string;
+  sheetName?: string;
   products: Product[];
   variants: string[];
   suppliers: string[];
@@ -264,6 +266,7 @@ export function mergePendingOpsOnSnapshot(
   }));
   const pins = { ...(snapshot.pins || {}) };
   const storeProfile = { ...(snapshot.storeProfile || {}) };
+  let sheetName = snapshot.sheetName;
 
   const addUnique = (arr: string[], val: string) => {
     const clean = val.trim();
@@ -356,13 +359,18 @@ export function mergePendingOpsOnSnapshot(
         pins.kasirPin = p.kasirPin;
       }
     } else if (op.type === 'UPDATE_STORE_PROFILE') {
-      if (typeof p.storeName === 'string') storeProfile.storeName = p.storeName;
+      if (typeof p.storeName === 'string' && p.storeName.trim()) {
+        storeProfile.storeName = p.storeName.trim();
+        sheetName = p.storeName.trim();
+      }
       if (typeof p.storeAddress === 'string') storeProfile.storeAddress = p.storeAddress;
       if (typeof p.labelBrand === 'string') storeProfile.labelBrand = p.labelBrand;
     }
   }
 
   return {
+    spreadsheetId: snapshot.spreadsheetId,
+    sheetName,
     products,
     variants,
     suppliers,

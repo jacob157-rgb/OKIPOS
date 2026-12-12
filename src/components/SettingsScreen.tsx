@@ -388,15 +388,21 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               </h3>
               <p className="text-xs text-slate-500">
                 ID Sheet:{' '}
-                <a
-                  href={`https://docs.google.com/spreadsheets/d/${config.spreadsheetId}/edit`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="font-mono text-emerald-700 hover:underline inline-flex items-center gap-1"
-                >
-                  {config.spreadsheetId}
-                  <ExternalLink className="w-3 h-3" />
-                </a>{' '}
+                {config.spreadsheetId ? (
+                  <a
+                    href={`https://docs.google.com/spreadsheets/d/${config.spreadsheetId}/edit`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-mono text-emerald-700 hover:underline inline-flex items-center gap-1"
+                  >
+                    {config.spreadsheetId}
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                ) : (
+                  <span className="font-mono text-slate-400">
+                    Otomatis terisi setelah Sync
+                  </span>
+                )}{' '}
                 · Device: <span className="font-mono font-bold text-slate-700">{syncStatus.deviceId}</span>
               </p>
             </div>
@@ -575,7 +581,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 Identitas Toko &amp; Brand di Label Barcode
               </h2>
               <p className="text-xs text-slate-500">
-                Ubah nama toko, alamat struk/login, dan teks brand di bawah stiker QR 30×20mm (sinkron 2-arah ke semua tablet).
+                Nama Toko otomatis mengikuti <strong>nama file Google Spreadsheet</strong> (ganti nama Sheet langsung merubah nama toko di semua tablet, dan sebaliknya).
               </p>
             </div>
           </div>
@@ -604,7 +610,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         >
           <div>
             <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              Nama Toko (Login &amp; Struk 57mm)
+              Nama Toko (Sinkron dgn Nama Sheet)
             </label>
             <input
               type="text"
