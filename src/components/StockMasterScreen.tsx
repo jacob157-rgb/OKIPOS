@@ -168,8 +168,8 @@ export const StockMasterScreen: React.FC<StockMasterScreenProps> = ({
   );
   const [newInlineSupplier, setNewInlineSupplier] = useState('');
   const [showInlineSupplier, setShowInlineSupplier] = useState(false);
-  const [kulakQty, setKulakQty] = useState(12);
-  const [kulakPrice, setKulakPrice] = useState(products[0]?.hargaKulak || 50000);
+  const [kulakQty, setKulakQty] = useState(0);
+  const [kulakPrice, setKulakPrice] = useState(0);
 
   // Add / Edit Product form state
   const [newName, setNewName] = useState('');
@@ -182,10 +182,10 @@ export const StockMasterScreen: React.FC<StockMasterScreenProps> = ({
   const [newInlineVariant, setNewInlineVariant] = useState('');
   const [showInlineVariant, setShowInlineVariant] = useState(false);
   const [newBarcode, setNewBarcode] = useState('');
-  const [newStock, setNewStock] = useState(15);
-  const [newKulak, setNewKulak] = useState(45000);
-  const [newBakul, setNewBakul] = useState(58000);
-  const [newEceran, setNewEceran] = useState(75000);
+  const [newStock, setNewStock] = useState(0);
+  const [newKulak, setNewKulak] = useState(0);
+  const [newBakul, setNewBakul] = useState(0);
+  const [newEceran, setNewEceran] = useState(0);
   const [newSwatch, setNewSwatch] = useState(SWATCH_PRESETS[0]);
 
   const isAdmin = session.role === 'admin';
@@ -355,10 +355,10 @@ export const StockMasterScreen: React.FC<StockMasterScreenProps> = ({
     setShowInlineVariant(false);
     setNewInlineVariant('');
     setNewBarcode('');
-    setNewStock(15);
-    setNewKulak(45000);
-    setNewBakul(58000);
-    setNewEceran(75000);
+    setNewStock(0);
+    setNewKulak(0);
+    setNewBakul(0);
+    setNewEceran(0);
     setNewSwatch(SWATCH_PRESETS[products.length % SWATCH_PRESETS.length]);
     setShowProductModal(true);
   };
@@ -373,7 +373,7 @@ export const StockMasterScreen: React.FC<StockMasterScreenProps> = ({
     setShowInlineVariant(false);
     setNewInlineVariant('');
     setNewBarcode('');
-    setNewStock(12);
+    setNewStock(0);
     setNewKulak(prod.hargaKulak);
     setNewBakul(prod.hargaBakul);
     setNewEceran(prod.hargaEceran);
@@ -561,7 +561,8 @@ export const StockMasterScreen: React.FC<StockMasterScreenProps> = ({
               <button
                 onClick={() => {
                   setKulakSku(products[0]?.sku || '');
-                  setKulakPrice(products[0]?.hargaKulak || 50000);
+                  setKulakQty(0);
+                  setKulakPrice(0);
                   setKulakSupplier(suppliers[0] || '');
                   setShowInlineSupplier(false);
                   setShowKulakModal(true);
@@ -1446,8 +1447,7 @@ export const StockMasterScreen: React.FC<StockMasterScreenProps> = ({
                   onChange={(e) => {
                     const sku = e.target.value;
                     setKulakSku(sku);
-                    const found = products.find((p) => p.sku === sku);
-                    if (found) setKulakPrice(found.hargaKulak);
+                    setKulakPrice(0);
                   }}
                   className="w-full px-3 py-2.5 rounded-xl border border-slate-300 font-semibold"
                 >
@@ -1500,24 +1500,50 @@ export const StockMasterScreen: React.FC<StockMasterScreenProps> = ({
                     Qty Masuk (pcs)
                   </label>
                   <input
-                    type="number"
-                    min={1}
-                    value={kulakQty}
-                    onChange={(e) => setKulakQty(Number(e.target.value) || 0)}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 font-bold"
+                    type="text"
+                    inputMode="numeric"
+                    value={kulakQty === 0 ? '' : String(kulakQty)}
+                    placeholder="0"
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, '');
+                      setKulakQty(digits ? Number(digits) : 0);
+                    }}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 font-bold tabular-nums focus:border-emerald-500 focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    Harga Kulak / pcs
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-bold text-slate-700">
+                      Harga Kulak / pcs
+                    </label>
+                    {(() => {
+                      const selectedProd = products.find(
+                        (p) => p.sku === kulakSku
+                      );
+                      if (!selectedProd || selectedProd.hargaKulak <= 0)
+                        return null;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => setKulakPrice(selectedProd.hargaKulak)}
+                          className="text-[10px] font-bold text-emerald-700 hover:underline cursor-pointer"
+                          title="Pakai harga kulak terakhir"
+                        >
+                          Lama: {formatRupiah(selectedProd.hargaKulak)}
+                        </button>
+                      );
+                    })()}
+                  </div>
                   <input
-                    type="number"
-                    min={0}
-                    step={1000}
-                    value={kulakPrice}
-                    onChange={(e) => setKulakPrice(Number(e.target.value) || 0)}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 font-bold"
+                    type="text"
+                    inputMode="numeric"
+                    value={kulakPrice === 0 ? '' : String(kulakPrice)}
+                    placeholder="0"
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, '');
+                      setKulakPrice(digits ? Number(digits) : 0);
+                    }}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 font-bold tabular-nums focus:border-emerald-500 focus:outline-none"
                   />
                 </div>
               </div>
@@ -1527,7 +1553,8 @@ export const StockMasterScreen: React.FC<StockMasterScreenProps> = ({
               </div>
               <button
                 type="submit"
-                className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm cursor-pointer"
+                disabled={!kulakSku || kulakQty <= 0}
+                className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white font-bold text-sm cursor-pointer"
               >
                 Simpan &amp; Tambah Stok Otomatis
               </button>
@@ -1668,12 +1695,22 @@ export const StockMasterScreen: React.FC<StockMasterScreenProps> = ({
                     {editingSku ? 'Stok Saat Ini' : 'Stok Awal'}
                   </label>
                   <input
-                    type="number"
-                    min={0}
+                    type="text"
+                    inputMode="numeric"
                     disabled={Boolean(editingSku)}
-                    value={newStock}
-                    onChange={(e) => setNewStock(Number(e.target.value) || 0)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 font-bold disabled:bg-slate-100 disabled:text-slate-500"
+                    value={
+                      editingSku
+                        ? String(newStock)
+                        : newStock === 0
+                        ? ''
+                        : String(newStock)
+                    }
+                    placeholder="0"
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, '');
+                      setNewStock(digits ? Number(digits) : 0);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 font-bold tabular-nums disabled:bg-slate-100 disabled:text-slate-500 focus:border-rose-500 focus:outline-none"
                   />
                 </div>
               </div>
@@ -1684,11 +1721,15 @@ export const StockMasterScreen: React.FC<StockMasterScreenProps> = ({
                     Harga Kulak (HPP)
                   </label>
                   <input
-                    type="number"
-                    step={1000}
-                    value={newKulak}
-                    onChange={(e) => setNewKulak(Number(e.target.value) || 0)}
-                    className="w-full px-3 py-2 rounded-xl border border-amber-300 font-bold"
+                    type="text"
+                    inputMode="numeric"
+                    value={newKulak === 0 ? '' : String(newKulak)}
+                    placeholder="0"
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, '');
+                      setNewKulak(digits ? Number(digits) : 0);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-amber-300 font-bold tabular-nums focus:border-amber-500 focus:outline-none"
                   />
                 </div>
                 <div>
@@ -1696,11 +1737,15 @@ export const StockMasterScreen: React.FC<StockMasterScreenProps> = ({
                     Harga Bakul
                   </label>
                   <input
-                    type="number"
-                    step={1000}
-                    value={newBakul}
-                    onChange={(e) => setNewBakul(Number(e.target.value) || 0)}
-                    className="w-full px-3 py-2 rounded-xl border border-indigo-300 font-bold"
+                    type="text"
+                    inputMode="numeric"
+                    value={newBakul === 0 ? '' : String(newBakul)}
+                    placeholder="0"
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, '');
+                      setNewBakul(digits ? Number(digits) : 0);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-indigo-300 font-bold tabular-nums focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
                 <div>
@@ -1708,11 +1753,15 @@ export const StockMasterScreen: React.FC<StockMasterScreenProps> = ({
                     Harga Eceran
                   </label>
                   <input
-                    type="number"
-                    step={1000}
-                    value={newEceran}
-                    onChange={(e) => setNewEceran(Number(e.target.value) || 0)}
-                    className="w-full px-3 py-2 rounded-xl border border-rose-300 font-bold"
+                    type="text"
+                    inputMode="numeric"
+                    value={newEceran === 0 ? '' : String(newEceran)}
+                    placeholder="0"
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, '');
+                      setNewEceran(digits ? Number(digits) : 0);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-rose-300 font-bold tabular-nums focus:border-rose-500 focus:outline-none"
                   />
                 </div>
               </div>
@@ -1721,7 +1770,8 @@ export const StockMasterScreen: React.FC<StockMasterScreenProps> = ({
               <div className="grid grid-cols-2 gap-3 items-center">
                 <div
                   className={`px-3 py-2 rounded-xl border text-[11px] flex flex-col gap-0.5 ${
-                    newEceran <= newBakul || newBakul < newKulak
+                    (newBakul > 0 || newEceran > 0) &&
+                    (newEceran <= newBakul || newBakul < newKulak)
                       ? 'bg-red-50 border-red-200 text-red-800'
                       : 'bg-emerald-50/60 border-emerald-200 text-emerald-900'
                   }`}
@@ -1738,7 +1788,7 @@ export const StockMasterScreen: React.FC<StockMasterScreenProps> = ({
                       {formatRupiah(newEceran - newKulak)}
                     </span>
                   </div>
-                  {newEceran <= newBakul && (
+                  {(newBakul > 0 || newEceran > 0) && newEceran <= newBakul && (
                     <div className="text-[10px] font-extrabold text-red-700 mt-0.5">
                       Peringatan: Harga Eceran ≤ Harga Bakul!
                     </div>
