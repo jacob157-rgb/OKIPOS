@@ -7,13 +7,15 @@ import {
   Transaction,
 } from '../types/pos';
 
-export const PRODUCT_CATEGORIES: ProductCategory[] = [
+export const INITIAL_CATEGORIES: ProductCategory[] = [
   'Daleman',
   'Luaran',
   'Atasan',
   'Bawahan/Celana/Rok',
   'Setelan',
 ];
+
+export const PRODUCT_CATEGORIES = INITIAL_CATEGORIES;
 
 export const INITIAL_VARIANTS: string[] = [
   'All · Hitam',

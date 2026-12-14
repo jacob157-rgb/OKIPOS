@@ -26,11 +26,9 @@ import {
   CartItem,
   PaymentMethod,
   Product,
-  ProductCategory,
   Transaction,
   UserSession,
 } from '../types/pos';
-import { PRODUCT_CATEGORIES } from '../data/seedData';
 import {
   formatRupiah,
   formatRupiahSpaced,
@@ -45,6 +43,7 @@ interface PosTabletScreenProps {
   session: UserSession;
   config: AppConfig;
   products: Product[];
+  categories: string[];
   bakuls: string[];
   transactions: Transaction[];
   onAddBakul: (name: string) => void;
@@ -69,6 +68,7 @@ export const PosTabletScreen: React.FC<PosTabletScreenProps> = ({
   session,
   config,
   products,
+  categories,
   bakuls,
   transactions,
   onAddBakul,
@@ -79,9 +79,27 @@ export const PosTabletScreen: React.FC<PosTabletScreenProps> = ({
   externalScanEvent,
   hidPaused = false,
 }) => {
-  const [selectedCategory, setSelectedCategory] = useState<
-    'Semua' | ProductCategory
-  >('Semua');
+  const [selectedCategory, setSelectedCategory] = useState<string>('Semua');
+
+  const availableCategories = useMemo(() => {
+    const list = [...categories];
+    for (const p of products) {
+      const c = p.category?.trim();
+      if (c && !list.some((x) => x.toLowerCase() === c.toLowerCase())) {
+        list.push(c);
+      }
+    }
+    return list;
+  }, [categories, products]);
+
+  useEffect(() => {
+    if (
+      selectedCategory !== 'Semua' &&
+      !availableCategories.includes(selectedCategory)
+    ) {
+      setSelectedCategory('Semua');
+    }
+  }, [availableCategories, selectedCategory]);
   const [searchQuery, setSearchQuery] = useState('');
   const [buyerType, setBuyerType] = useState<BuyerType>('ECERAN');
   const [selectedBakul, setSelectedBakul] = useState<string>(
@@ -389,19 +407,32 @@ export const PosTabletScreen: React.FC<PosTabletScreenProps> = ({
 
           {/* Category Filter Chips */}
           <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
-            {(['Semua', ...PRODUCT_CATEGORIES] as const).map((cat) => {
+            {['Semua', ...availableCategories].map((cat) => {
               const active = selectedCategory === cat;
+              const count =
+                cat === 'Semua'
+                  ? products.length
+                  : products.filter((p) => p.category === cat).length;
               return (
                 <button
                   key={cat}
                   onClick={() => setSelectedCategory(cat)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition cursor-pointer flex items-center gap-1.5 ${
                     active
                       ? 'bg-rose-700 text-white shadow-sm'
                       : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                   }`}
                 >
-                  {cat}
+                  <span>{cat}</span>
+                  <span
+                    className={`text-[10px] font-bold px-1.5 py-0.2 rounded-full ${
+                      active
+                        ? 'bg-white/20 text-white'
+                        : 'bg-slate-200/80 text-slate-500'
+                    }`}
+                  >
+                    {count}
+                  </span>
                 </button>
               );
             })}

@@ -40,6 +40,7 @@ interface SettingsScreenProps {
   session: UserSession;
   config: AppConfig;
   products: Product[];
+  categories: string[];
   variants: string[];
   suppliers: string[];
   bakuls: string[];
@@ -73,6 +74,7 @@ interface SettingsScreenProps {
 
 const SHEET_TABS = [
   'Master_Produk',
+  'Master_Kategori',
   'Master_Varian',
   'Master_Supplier',
   'Master_Bakul',
@@ -87,6 +89,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   session,
   config,
   products,
+  categories,
   variants,
   suppliers,
   bakuls,
@@ -514,6 +517,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               <div className="text-slate-500">
                 Total live: {products.length} SKU · Stok memakai atomic delta (+/-) agar aman jika Tab Admin &amp; Tab Kasir akses bersamaan.
               </div>
+            </div>
+          )}
+          {activeSheet === 'Master_Kategori' && (
+            <div>
+              <div className="font-bold text-emerald-800 mb-1">Nama_Kategori | Updated_At</div>
+              <div className="text-slate-500">Total live: {categories.length} kategori ({categories.join(', ')})</div>
             </div>
           )}
           {activeSheet === 'Master_Varian' && (

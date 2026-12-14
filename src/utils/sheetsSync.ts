@@ -9,9 +9,21 @@ import { emitDebugLog } from './bluetoothPrinter';
 
 export type SyncOpType =
   | 'UPSERT_PRODUCT'
+  | 'DELETE_PRODUCT'
+  | 'BULK_SET_CATEGORY'
+  | 'ADD_CATEGORY'
+  | 'RENAME_CATEGORY'
+  | 'DELETE_CATEGORY'
+  | 'REORDER_CATEGORIES'
   | 'ADD_VARIANT'
+  | 'RENAME_VARIANT'
+  | 'DELETE_VARIANT'
   | 'ADD_SUPPLIER'
+  | 'RENAME_SUPPLIER'
+  | 'DELETE_SUPPLIER'
   | 'ADD_BAKUL'
+  | 'RENAME_BAKUL'
+  | 'DELETE_BAKUL'
   | 'KULAK'
   | 'STOCK_OPNAME'
   | 'SALE'
@@ -32,6 +44,7 @@ export interface SheetSnapshot {
   spreadsheetId?: string;
   sheetName?: string;
   products: Product[];
+  categories?: string[];
   variants: string[];
   suppliers: string[];
   bakuls: string[];
@@ -219,6 +232,7 @@ export async function bootstrapEmptySheet(
   token: string,
   seed: {
     products: Product[];
+    categories: string[];
     variants: string[];
     suppliers: string[];
     bakuls: string[];
@@ -262,6 +276,7 @@ export function mergePendingOpsOnSnapshot(
   if (pendingOps.length === 0) return snapshot;
 
   const products = snapshot.products.map((p) => ({ ...p }));
+  const categories = [...(snapshot.categories || [])];
   const variants = [...snapshot.variants];
   const suppliers = [...snapshot.suppliers];
   const bakuls = [...snapshot.bakuls];
@@ -283,12 +298,118 @@ export function mergePendingOpsOnSnapshot(
     }
   };
 
+  const renameInList = (arr: string[], oldVal: string, newVal: string) => {
+    const cleanOld = oldVal.trim();
+    const cleanNew = newVal.trim();
+    if (!cleanOld || !cleanNew) return;
+    const oldIdx = arr.findIndex((x) => x.toLowerCase() === cleanOld.toLowerCase());
+    const dupIdx = arr.findIndex((x) => x.toLowerCase() === cleanNew.toLowerCase());
+    if (oldIdx !== -1) {
+      if (dupIdx !== -1 && dupIdx !== oldIdx) {
+        arr.splice(oldIdx, 1);
+      } else {
+        arr[oldIdx] = cleanNew;
+      }
+    } else if (dupIdx === -1) {
+      arr.push(cleanNew);
+    }
+  };
+
+  const removeFromList = (arr: string[], val: string) => {
+    const clean = val.trim();
+    if (!clean) return;
+    const idx = arr.findIndex((x) => x.toLowerCase() === clean.toLowerCase());
+    if (idx !== -1) arr.splice(idx, 1);
+  };
+
   for (const op of pendingOps) {
     const p = op.payload;
+    if (op.type === 'ADD_CATEGORY') addUnique(categories, String(p.name || ''));
+    if (op.type === 'RENAME_CATEGORY') {
+      const oldName = String(p.oldName || '').trim();
+      const newName = String(p.newName || '').trim();
+      if (oldName && newName) {
+        renameInList(categories, oldName, newName);
+        for (const prod of products) {
+          if (prod.category.toLowerCase() === oldName.toLowerCase()) {
+            prod.category = newName;
+          }
+        }
+      }
+    }
+    if (op.type === 'DELETE_CATEGORY') {
+      const name = String(p.name || '').trim();
+      const replacement = String(p.replacementCategory || '').trim();
+      if (name) {
+        removeFromList(categories, name);
+        if (replacement) {
+          addUnique(categories, replacement);
+          for (const prod of products) {
+            if (prod.category.toLowerCase() === name.toLowerCase()) {
+              prod.category = replacement;
+            }
+          }
+        }
+      }
+    }
+    if (op.type === 'REORDER_CATEGORIES' && Array.isArray(p.categories)) {
+      const ordered = (p.categories as unknown[])
+        .map((x) => String(x || '').trim())
+        .filter(Boolean);
+      if (ordered.length > 0) {
+        categories.splice(0, categories.length, ...ordered);
+      }
+    }
     if (op.type === 'ADD_VARIANT') addUnique(variants, String(p.name || ''));
+    if (op.type === 'RENAME_VARIANT') {
+      const oldName = String(p.oldName || '').trim();
+      const newName = String(p.newName || '').trim();
+      if (oldName && newName) {
+        renameInList(variants, oldName, newName);
+        for (const prod of products) {
+          if (prod.variant.toLowerCase() === oldName.toLowerCase()) {
+            prod.variant = newName;
+          }
+        }
+      }
+    }
+    if (op.type === 'DELETE_VARIANT') {
+      removeFromList(variants, String(p.name || ''));
+    }
     if (op.type === 'ADD_SUPPLIER') addUnique(suppliers, String(p.name || ''));
+    if (op.type === 'RENAME_SUPPLIER') {
+      renameInList(suppliers, String(p.oldName || ''), String(p.newName || ''));
+    }
+    if (op.type === 'DELETE_SUPPLIER') {
+      removeFromList(suppliers, String(p.name || ''));
+    }
     if (op.type === 'ADD_BAKUL') addUnique(bakuls, String(p.name || ''));
-    if (op.type === 'UPSERT_PRODUCT') {
+    if (op.type === 'RENAME_BAKUL') {
+      renameInList(bakuls, String(p.oldName || ''), String(p.newName || ''));
+    }
+    if (op.type === 'DELETE_BAKUL') {
+      removeFromList(bakuls, String(p.name || ''));
+    }
+    if (op.type === 'DELETE_PRODUCT') {
+      const sku = String(p.sku || '').trim().toUpperCase();
+      if (sku) {
+        const idx = products.findIndex((x) => x.sku.toUpperCase() === sku);
+        if (idx !== -1) products.splice(idx, 1);
+      }
+    } else if (op.type === 'BULK_SET_CATEGORY') {
+      const skus = Array.isArray(p.skus)
+        ? new Set((p.skus as unknown[]).map((s) => String(s || '').trim().toUpperCase()))
+        : new Set<string>();
+      const nextCat = String(p.category || '').trim();
+      if (nextCat && skus.size > 0) {
+        addUnique(categories, nextCat);
+        for (const prod of products) {
+          if (skus.has(prod.sku.toUpperCase())) {
+            prod.category = nextCat;
+          }
+        }
+      }
+    } else if (op.type === 'UPSERT_PRODUCT') {
       const prod = p as unknown as Product;
       const idx = products.findIndex(
         (x) => x.sku.toUpperCase() === prod.sku.toUpperCase()
@@ -308,6 +429,7 @@ export function mergePendingOpsOnSnapshot(
           swatchColor: prod.swatchColor || products[idx].swatchColor,
         };
       }
+      if (prod.category) addUnique(categories, prod.category);
       if (prod.variant) addUnique(variants, prod.variant);
     } else if (op.type === 'KULAK') {
       const log = p as unknown as SupplierPurchaseLog;
@@ -410,6 +532,7 @@ export function mergePendingOpsOnSnapshot(
     spreadsheetId: snapshot.spreadsheetId,
     sheetName,
     products,
+    categories,
     variants,
     suppliers,
     bakuls,

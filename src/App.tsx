@@ -32,6 +32,7 @@ import {
 } from './types/pos';
 import {
   BAKUL_LIST,
+  INITIAL_CATEGORIES,
   INITIAL_CONFIG,
   INITIAL_CONSIGNMENTS,
   INITIAL_PRODUCTS,
@@ -93,6 +94,7 @@ const CACHE_STORAGE_KEY = 'okipos_local_snapshot_v1';
 
 interface CachedAppState {
   products?: Product[];
+  categories?: string[];
   variants?: string[];
   suppliers?: string[];
   bakuls?: string[];
@@ -279,6 +281,21 @@ export function App() {
   const [products, setProducts] = useState<Product[]>(
     loadInitialProductsWithBindings
   );
+  const [categories, setCategories] = useState<string[]>(() => {
+    const base =
+      Array.isArray(initialCache.current.categories) &&
+      initialCache.current.categories.length > 0
+        ? [...initialCache.current.categories]
+        : [...INITIAL_CATEGORIES];
+    const cachedProds = initialCache.current.products || [];
+    for (const p of cachedProds) {
+      const c = p.category?.trim();
+      if (c && !base.some((x) => x.toLowerCase() === c.toLowerCase())) {
+        base.push(c);
+      }
+    }
+    return base;
+  });
   const [variants, setVariants] = useState<string[]>(() =>
     Array.isArray(initialCache.current.variants) &&
     initialCache.current.variants.length > 0
@@ -346,6 +363,7 @@ export function App() {
     try {
       const cache: CachedAppState = {
         products,
+        categories,
         variants,
         suppliers,
         bakuls,
@@ -360,6 +378,7 @@ export function App() {
     }
   }, [
     products,
+    categories,
     variants,
     suppliers,
     bakuls,
@@ -524,6 +543,27 @@ export function App() {
       if (merged.products.length > 0) {
         productsRef.current = merged.products;
         setProducts(merged.products);
+      }
+      if (Array.isArray(merged.categories) && merged.categories.length > 0) {
+        const nextCats = [...merged.categories];
+        for (const prod of merged.products) {
+          const c = prod.category?.trim();
+          if (c && !nextCats.some((x) => x.toLowerCase() === c.toLowerCase())) {
+            nextCats.push(c);
+          }
+        }
+        setCategories(nextCats);
+      } else if (merged.products.length > 0) {
+        setCategories((prev) => {
+          const next = [...prev];
+          for (const prod of merged.products) {
+            const c = prod.category?.trim();
+            if (c && !next.some((x) => x.toLowerCase() === c.toLowerCase())) {
+              next.push(c);
+            }
+          }
+          return next;
+        });
       }
       if (merged.variants.length > 0) {
         setVariants(merged.variants);
@@ -811,6 +851,7 @@ export function App() {
     try {
       const res = await bootstrapEmptySheet(webAppUrl, config.syncToken, {
         products,
+        categories,
         variants,
         suppliers,
         bakuls,
@@ -1238,7 +1279,19 @@ export function App() {
   };
 
   const handleAddProduct = (product: Product) => {
-    setProducts((prev) => [product, ...prev]);
+    setProducts((prev) => {
+      const next = [product, ...prev];
+      productsRef.current = next;
+      return next;
+    });
+    const cleanCat = product.category.trim();
+    if (cleanCat) {
+      setCategories((prev) =>
+        prev.some((c) => c.toLowerCase() === cleanCat.toLowerCase())
+          ? prev
+          : [...prev, cleanCat]
+      );
+    }
     enqueueSyncOp(
       'UPSERT_PRODUCT',
       `Produk baru ${product.sku}`,
@@ -1248,8 +1301,8 @@ export function App() {
   };
 
   const handleUpdateProduct = (product: Product) => {
-    setProducts((prev) =>
-      prev.map((p) =>
+    setProducts((prev) => {
+      const next = prev.map((p) =>
         p.sku === product.sku
           ? {
               ...p,
@@ -1260,11 +1313,21 @@ export function App() {
               hargaBakul: product.hargaBakul,
               hargaEceran: product.hargaEceran,
               swatchColor: product.swatchColor,
-              barcode: product.barcode ?? p.barcode,
+              barcode: product.barcode !== undefined ? product.barcode : p.barcode,
             }
           : p
-      )
-    );
+      );
+      productsRef.current = next;
+      return next;
+    });
+    const cleanCat = product.category.trim();
+    if (cleanCat) {
+      setCategories((prev) =>
+        prev.some((c) => c.toLowerCase() === cleanCat.toLowerCase())
+          ? prev
+          : [...prev, cleanCat]
+      );
+    }
     enqueueSyncOp(
       'UPSERT_PRODUCT',
       `Edit produk ${product.sku}`,
@@ -1273,31 +1336,322 @@ export function App() {
     showToast(`Perubahan ${product.sku} disimpan & disinkronkan!`, 'success');
   };
 
+  const handleDeleteProduct = (sku: string) => {
+    const cleanSku = sku.trim().toUpperCase();
+    const target = productsRef.current.find((p) => p.sku.toUpperCase() === cleanSku);
+    if (!target) return;
+    const nextProducts = productsRef.current.filter(
+      (p) => p.sku.toUpperCase() !== cleanSku
+    );
+    productsRef.current = nextProducts;
+    setProducts(nextProducts);
+    try {
+      const map: Record<string, string> = {};
+      nextProducts.forEach((p) => {
+        if (p.barcode) map[p.sku] = p.barcode;
+      });
+      localStorage.setItem(BARCODE_BINDINGS_STORAGE_KEY, JSON.stringify(map));
+    } catch {
+      // ignore
+    }
+    enqueueSyncOp('DELETE_PRODUCT', `Hapus produk ${target.sku}`, {
+      sku: target.sku,
+    });
+    showToast(`Produk ${target.sku} — ${target.name} dihapus!`, 'info');
+  };
+
+  const handleBulkDeleteProducts = (skus: string[]) => {
+    const skuSet = new Set(skus.map((s) => s.trim().toUpperCase()));
+    if (skuSet.size === 0) return;
+    const targets = productsRef.current.filter((p) =>
+      skuSet.has(p.sku.toUpperCase())
+    );
+    if (targets.length === 0) return;
+    const nextProducts = productsRef.current.filter(
+      (p) => !skuSet.has(p.sku.toUpperCase())
+    );
+    productsRef.current = nextProducts;
+    setProducts(nextProducts);
+    for (const t of targets) {
+      enqueueSyncOp('DELETE_PRODUCT', `Hapus produk ${t.sku}`, { sku: t.sku });
+    }
+    showToast(`${targets.length} produk berhasil dihapus!`, 'info');
+  };
+
+  const handleBulkSetCategory = (skus: string[], category: string) => {
+    const cleanCat = category.trim();
+    const skuSet = new Set(skus.map((s) => s.trim().toUpperCase()));
+    if (!cleanCat || skuSet.size === 0) return;
+
+    const nextProducts = productsRef.current.map((p) =>
+      skuSet.has(p.sku.toUpperCase()) ? { ...p, category: cleanCat } : p
+    );
+    productsRef.current = nextProducts;
+    setProducts(nextProducts);
+    setCategories((prev) =>
+      prev.some((c) => c.toLowerCase() === cleanCat.toLowerCase())
+        ? prev
+        : [...prev, cleanCat]
+    );
+    enqueueSyncOp(
+      'BULK_SET_CATEGORY',
+      `Pindah ${skuSet.size} produk ke kategori ${cleanCat}`,
+      { skus: Array.from(skuSet), category: cleanCat }
+    );
+    showToast(
+      `${skuSet.size} produk dipindahkan ke kategori "${cleanCat}"!`,
+      'success'
+    );
+  };
+
+  const handleAddCategory = (name: string) => {
+    const clean = name.trim();
+    if (!clean) return;
+    if (categories.some((c) => c.toLowerCase() === clean.toLowerCase())) {
+      showToast(`Kategori "${clean}" sudah ada!`, 'warning');
+      return;
+    }
+    setCategories((prev) =>
+      prev.some((c) => c.toLowerCase() === clean.toLowerCase())
+        ? prev
+        : [...prev, clean]
+    );
+    enqueueSyncOp('ADD_CATEGORY', `Kategori ${clean}`, { name: clean });
+    showToast(`Kategori "${clean}" ditambahkan!`, 'success');
+  };
+
+  const handleRenameCategory = (oldName: string, newName: string) => {
+    const cleanOld = oldName.trim();
+    const cleanNew = newName.trim();
+    if (!cleanOld || !cleanNew || cleanOld === cleanNew) return;
+    const isDuplicate = categories.some(
+      (c) =>
+        c.toLowerCase() === cleanNew.toLowerCase() &&
+        c.toLowerCase() !== cleanOld.toLowerCase()
+    );
+    if (isDuplicate) {
+      showToast(`Kategori "${cleanNew}" sudah ada!`, 'warning');
+      return;
+    }
+    setCategories((prev) =>
+      prev.map((c) => (c.toLowerCase() === cleanOld.toLowerCase() ? cleanNew : c))
+    );
+    const affectedCount = productsRef.current.filter(
+      (p) => p.category.toLowerCase() === cleanOld.toLowerCase()
+    ).length;
+    if (affectedCount > 0) {
+      const nextProducts = productsRef.current.map((p) =>
+        p.category.toLowerCase() === cleanOld.toLowerCase()
+          ? { ...p, category: cleanNew }
+          : p
+      );
+      productsRef.current = nextProducts;
+      setProducts(nextProducts);
+    }
+    enqueueSyncOp('RENAME_CATEGORY', `Ubah kategori ${cleanOld} → ${cleanNew}`, {
+      oldName: cleanOld,
+      newName: cleanNew,
+    });
+    showToast(
+      affectedCount > 0
+        ? `Kategori "${cleanOld}" diubah ke "${cleanNew}" (${affectedCount} produk ikut diperbarui)!`
+        : `Kategori "${cleanOld}" diubah ke "${cleanNew}"!`,
+      'success'
+    );
+  };
+
+  const handleDeleteCategory = (name: string, replacementCategory?: string) => {
+    const clean = name.trim();
+    const cleanReplacement = replacementCategory?.trim() || '';
+    if (!clean) return;
+    setCategories((prev) => {
+      const filtered = prev.filter((c) => c.toLowerCase() !== clean.toLowerCase());
+      if (
+        cleanReplacement &&
+        !filtered.some((c) => c.toLowerCase() === cleanReplacement.toLowerCase())
+      ) {
+        filtered.push(cleanReplacement);
+      }
+      return filtered;
+    });
+    let movedCount = 0;
+    if (cleanReplacement) {
+      const nextProducts = productsRef.current.map((p) => {
+        if (p.category.toLowerCase() === clean.toLowerCase()) {
+          movedCount++;
+          return { ...p, category: cleanReplacement };
+        }
+        return p;
+      });
+      if (movedCount > 0) {
+        productsRef.current = nextProducts;
+        setProducts(nextProducts);
+      }
+    }
+    enqueueSyncOp('DELETE_CATEGORY', `Hapus kategori ${clean}`, {
+      name: clean,
+      replacementCategory: cleanReplacement || undefined,
+    });
+    showToast(
+      movedCount > 0
+        ? `Kategori "${clean}" dihapus & ${movedCount} produk dipindah ke "${cleanReplacement}"!`
+        : `Kategori "${clean}" dihapus!`,
+      'info'
+    );
+  };
+
+  const handleReorderCategories = (nextOrder: string[]) => {
+    if (nextOrder.length === 0) return;
+    setCategories(nextOrder);
+    enqueueSyncOp('REORDER_CATEGORIES', `Urutkan ${nextOrder.length} kategori`, {
+      categories: nextOrder,
+    });
+  };
+
   const handleAddVariant = (name: string) => {
     const clean = name.trim();
     if (!clean) return;
-    if (variants.some((v) => v.toLowerCase() === clean.toLowerCase())) return;
+    if (variants.some((v) => v.toLowerCase() === clean.toLowerCase())) {
+      showToast(`Varian "${clean}" sudah ada!`, 'warning');
+      return;
+    }
     setVariants((prev) => [...prev, clean]);
     enqueueSyncOp('ADD_VARIANT', `Varian ${clean}`, { name: clean });
     showToast(`Varian "${clean}" ditambahkan ke Master Data!`, 'success');
   };
 
+  const handleRenameVariant = (oldName: string, newName: string) => {
+    const cleanOld = oldName.trim();
+    const cleanNew = newName.trim();
+    if (!cleanOld || !cleanNew || cleanOld === cleanNew) return;
+    const isDuplicate = variants.some(
+      (v) =>
+        v.toLowerCase() === cleanNew.toLowerCase() &&
+        v.toLowerCase() !== cleanOld.toLowerCase()
+    );
+    if (isDuplicate) {
+      showToast(`Varian "${cleanNew}" sudah ada!`, 'warning');
+      return;
+    }
+    setVariants((prev) =>
+      prev.map((v) => (v.toLowerCase() === cleanOld.toLowerCase() ? cleanNew : v))
+    );
+    const affectedCount = productsRef.current.filter(
+      (p) => p.variant.toLowerCase() === cleanOld.toLowerCase()
+    ).length;
+    if (affectedCount > 0) {
+      const nextProducts = productsRef.current.map((p) =>
+        p.variant.toLowerCase() === cleanOld.toLowerCase()
+          ? { ...p, variant: cleanNew }
+          : p
+      );
+      productsRef.current = nextProducts;
+      setProducts(nextProducts);
+    }
+    enqueueSyncOp('RENAME_VARIANT', `Ubah varian ${cleanOld} → ${cleanNew}`, {
+      oldName: cleanOld,
+      newName: cleanNew,
+    });
+    showToast(
+      affectedCount > 0
+        ? `Varian diubah ke "${cleanNew}" (${affectedCount} produk diperbarui)!`
+        : `Varian diubah ke "${cleanNew}"!`,
+      'success'
+    );
+  };
+
+  const handleDeleteVariant = (name: string) => {
+    const clean = name.trim();
+    if (!clean) return;
+    setVariants((prev) => prev.filter((v) => v.toLowerCase() !== clean.toLowerCase()));
+    enqueueSyncOp('DELETE_VARIANT', `Hapus varian ${clean}`, { name: clean });
+    showToast(`Varian "${clean}" dihapus dari Master Data!`, 'info');
+  };
+
   const handleAddSupplier = (name: string) => {
     const clean = name.trim();
     if (!clean) return;
-    if (suppliers.some((s) => s.toLowerCase() === clean.toLowerCase())) return;
+    if (suppliers.some((s) => s.toLowerCase() === clean.toLowerCase())) {
+      showToast(`Supplier "${clean}" sudah ada!`, 'warning');
+      return;
+    }
     setSuppliers((prev) => [...prev, clean]);
     enqueueSyncOp('ADD_SUPPLIER', `Supplier ${clean}`, { name: clean });
     showToast(`Supplier "${clean}" ditambahkan ke Master Data!`, 'success');
   };
 
+  const handleRenameSupplier = (oldName: string, newName: string) => {
+    const cleanOld = oldName.trim();
+    const cleanNew = newName.trim();
+    if (!cleanOld || !cleanNew || cleanOld === cleanNew) return;
+    const isDuplicate = suppliers.some(
+      (s) =>
+        s.toLowerCase() === cleanNew.toLowerCase() &&
+        s.toLowerCase() !== cleanOld.toLowerCase()
+    );
+    if (isDuplicate) {
+      showToast(`Supplier "${cleanNew}" sudah ada!`, 'warning');
+      return;
+    }
+    setSuppliers((prev) =>
+      prev.map((s) => (s.toLowerCase() === cleanOld.toLowerCase() ? cleanNew : s))
+    );
+    enqueueSyncOp('RENAME_SUPPLIER', `Ubah supplier ${cleanOld} → ${cleanNew}`, {
+      oldName: cleanOld,
+      newName: cleanNew,
+    });
+    showToast(`Supplier diubah ke "${cleanNew}"!`, 'success');
+  };
+
+  const handleDeleteSupplier = (name: string) => {
+    const clean = name.trim();
+    if (!clean) return;
+    setSuppliers((prev) => prev.filter((s) => s.toLowerCase() !== clean.toLowerCase()));
+    enqueueSyncOp('DELETE_SUPPLIER', `Hapus supplier ${clean}`, { name: clean });
+    showToast(`Supplier "${clean}" dihapus dari Master Data!`, 'info');
+  };
+
   const handleAddBakul = (name: string) => {
     const clean = name.trim();
     if (!clean) return;
-    if (bakuls.some((b) => b.toLowerCase() === clean.toLowerCase())) return;
+    if (bakuls.some((b) => b.toLowerCase() === clean.toLowerCase())) {
+      showToast(`Bakul "${clean}" sudah ada!`, 'warning');
+      return;
+    }
     setBakuls((prev) => [...prev, clean]);
     enqueueSyncOp('ADD_BAKUL', `Bakul ${clean}`, { name: clean });
     showToast(`Bakul "${clean}" ditambahkan ke Master Data!`, 'success');
+  };
+
+  const handleRenameBakul = (oldName: string, newName: string) => {
+    const cleanOld = oldName.trim();
+    const cleanNew = newName.trim();
+    if (!cleanOld || !cleanNew || cleanOld === cleanNew) return;
+    const isDuplicate = bakuls.some(
+      (b) =>
+        b.toLowerCase() === cleanNew.toLowerCase() &&
+        b.toLowerCase() !== cleanOld.toLowerCase()
+    );
+    if (isDuplicate) {
+      showToast(`Bakul "${cleanNew}" sudah ada!`, 'warning');
+      return;
+    }
+    setBakuls((prev) =>
+      prev.map((b) => (b.toLowerCase() === cleanOld.toLowerCase() ? cleanNew : b))
+    );
+    enqueueSyncOp('RENAME_BAKUL', `Ubah bakul ${cleanOld} → ${cleanNew}`, {
+      oldName: cleanOld,
+      newName: cleanNew,
+    });
+    showToast(`Bakul diubah ke "${cleanNew}"!`, 'success');
+  };
+
+  const handleDeleteBakul = (name: string) => {
+    const clean = name.trim();
+    if (!clean) return;
+    setBakuls((prev) => prev.filter((b) => b.toLowerCase() !== clean.toLowerCase()));
+    enqueueSyncOp('DELETE_BAKUL', `Hapus bakul ${clean}`, { name: clean });
+    showToast(`Bakul "${clean}" dihapus dari Master Data!`, 'info');
   };
 
   const handleUpdateStoreProfile = (payload: {
@@ -1662,6 +2016,7 @@ export function App() {
                     session={session}
                     config={config}
                     products={products}
+                    categories={categories}
                     bakuls={bakuls}
                     transactions={transactions}
                     onAddBakul={handleAddBakul}
@@ -1693,18 +2048,34 @@ export function App() {
                     session={session}
                     config={config}
                     products={products}
+                    categories={categories}
                     variants={variants}
                     suppliers={suppliers}
                     bakuls={bakuls}
+                    transactions={transactions}
+                    consignments={consignments}
                     supplierLogs={supplierLogs}
                     stockOpnameLogs={stockOpnameLogs}
                     onRecordSupplierKulak={handleRecordSupplierKulak}
                     onSubmitStockOpname={handleSubmitStockOpname}
                     onAddProduct={handleAddProduct}
                     onUpdateProduct={handleUpdateProduct}
+                    onDeleteProduct={handleDeleteProduct}
+                    onBulkDeleteProducts={handleBulkDeleteProducts}
+                    onBulkSetCategory={handleBulkSetCategory}
+                    onAddCategory={handleAddCategory}
+                    onRenameCategory={handleRenameCategory}
+                    onDeleteCategory={handleDeleteCategory}
+                    onReorderCategories={handleReorderCategories}
                     onAddVariant={handleAddVariant}
+                    onRenameVariant={handleRenameVariant}
+                    onDeleteVariant={handleDeleteVariant}
                     onAddSupplier={handleAddSupplier}
+                    onRenameSupplier={handleRenameSupplier}
+                    onDeleteSupplier={handleDeleteSupplier}
                     onAddBakul={handleAddBakul}
+                    onRenameBakul={handleRenameBakul}
+                    onDeleteBakul={handleDeleteBakul}
                     onToast={showToast}
                     onBarcodeScanned={setLastScannedCode}
                   />
@@ -1736,6 +2107,7 @@ export function App() {
                     session={session}
                     config={config}
                     products={products}
+                    categories={categories}
                     variants={variants}
                     suppliers={suppliers}
                     bakuls={bakuls}

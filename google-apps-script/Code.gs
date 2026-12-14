@@ -30,6 +30,7 @@ var HEADERS = {
     'Swatch',
     'Updated_At',
   ],
+  Master_Kategori: ['Nama_Kategori', 'Updated_At'],
   Master_Varian: ['Nama_Varian', 'Updated_At'],
   Master_Supplier: ['Nama_Supplier', 'Updated_At'],
   Master_Bakul: ['Nama_Bakul', 'Updated_At'],
@@ -337,6 +338,74 @@ function upsertSimpleMaster(sheetName, value) {
   sh.appendRow([clean, new Date().toISOString()]);
 }
 
+function renameSimpleMaster(sheetName, oldVal, newVal) {
+  var cleanOld = String(oldVal || '').trim();
+  var cleanNew = String(newVal || '').trim();
+  if (!cleanOld || !cleanNew) return;
+  var sh = ensureSheet(sheetName);
+  var nowIso = new Date().toISOString();
+  var oldRow = findRowByFirstCol(sh, cleanOld);
+  var newRow = findRowByFirstCol(sh, cleanNew);
+  if (oldRow !== -1) {
+    if (newRow !== -1 && newRow !== oldRow) {
+      sh.deleteRow(oldRow);
+    } else {
+      sh.getRange(oldRow, 1, 1, 2).setValues([[cleanNew, nowIso]]);
+    }
+  } else if (newRow === -1) {
+    sh.appendRow([cleanNew, nowIso]);
+  }
+}
+
+function deleteSimpleMaster(sheetName, value) {
+  var clean = String(value || '').trim();
+  if (!clean) return;
+  var sh = ensureSheet(sheetName);
+  var rowIdx = findRowByFirstCol(sh, clean);
+  if (rowIdx !== -1) {
+    sh.deleteRow(rowIdx);
+  }
+}
+
+function replaceSimpleMasterOrder(sheetName, items) {
+  if (!Array.isArray(items) || items.length === 0) return;
+  var sh = ensureSheet(sheetName);
+  var nowIso = new Date().toISOString();
+  var cleaned = [];
+  var seen = {};
+  for (var i = 0; i < items.length; i++) {
+    var v = String(items[i] || '').trim();
+    if (!v) continue;
+    var key = v.toUpperCase();
+    if (seen[key]) continue;
+    seen[key] = true;
+    cleaned.push([v, nowIso]);
+  }
+  if (cleaned.length === 0) return;
+  var lastRow = sh.getLastRow();
+  if (lastRow > 1) {
+    sh.deleteRows(2, lastRow - 1);
+  }
+  sh.getRange(2, 1, cleaned.length, 2).setValues(cleaned);
+}
+
+function cascadeUpdateProductCol(colIndex, oldVal, newVal) {
+  var cleanOld = String(oldVal || '').trim().toUpperCase();
+  var cleanNew = String(newVal || '').trim();
+  if (!cleanOld || !cleanNew) return;
+  var sh = ensureSheet('Master_Produk');
+  var lastRow = sh.getLastRow();
+  if (lastRow <= 1) return;
+  var nowIso = new Date().toISOString();
+  var vals = sh.getRange(2, colIndex, lastRow - 1, 1).getValues();
+  for (var i = 0; i < vals.length; i++) {
+    if (String(vals[i][0] || '').trim().toUpperCase() === cleanOld) {
+      sh.getRange(i + 2, colIndex).setValue(cleanNew);
+      sh.getRange(i + 2, 11).setValue(nowIso);
+    }
+  }
+}
+
 function applySingleOp(op, deviceId) {
   var nowIso = new Date().toISOString();
   var p = op.payload || {};
@@ -379,7 +448,65 @@ function applySingleOp(op, deviceId) {
         adjustProductStockDelta(sku, p.stockDelta);
       }
     }
+    if (p.category) upsertSimpleMaster('Master_Kategori', p.category);
     if (p.variant) upsertSimpleMaster('Master_Varian', p.variant);
+    return;
+  }
+
+  if (op.type === 'DELETE_PRODUCT') {
+    var shDel = ensureSheet('Master_Produk');
+    var delSku = String(p.sku || '').trim().toUpperCase();
+    if (!delSku) return;
+    var delRow = findRowByFirstCol(shDel, delSku);
+    if (delRow !== -1) {
+      shDel.deleteRow(delRow);
+    }
+    return;
+  }
+
+  if (op.type === 'BULK_SET_CATEGORY') {
+    var nextCat = String(p.category || '').trim();
+    var skusArr = Array.isArray(p.skus) ? p.skus : [];
+    if (!nextCat || skusArr.length === 0) return;
+    upsertSimpleMaster('Master_Kategori', nextCat);
+    var shBulk = ensureSheet('Master_Produk');
+    var bulkLast = shBulk.getLastRow();
+    if (bulkLast > 1) {
+      var skuSet = {};
+      for (var bi = 0; bi < skusArr.length; bi++) {
+        skuSet[String(skusArr[bi] || '').trim().toUpperCase()] = true;
+      }
+      var skuVals = shBulk.getRange(2, 1, bulkLast - 1, 1).getValues();
+      for (var bj = 0; bj < skuVals.length; bj++) {
+        var rowSku = String(skuVals[bj][0] || '').trim().toUpperCase();
+        if (skuSet[rowSku]) {
+          shBulk.getRange(bj + 2, 3).setValue(nextCat);
+          shBulk.getRange(bj + 2, 11).setValue(nowIso);
+        }
+      }
+    }
+    return;
+  }
+
+  if (op.type === 'ADD_CATEGORY') {
+    upsertSimpleMaster('Master_Kategori', p.name);
+    return;
+  }
+  if (op.type === 'RENAME_CATEGORY') {
+    renameSimpleMaster('Master_Kategori', p.oldName, p.newName);
+    cascadeUpdateProductCol(3, p.oldName, p.newName);
+    return;
+  }
+  if (op.type === 'DELETE_CATEGORY') {
+    deleteSimpleMaster('Master_Kategori', p.name);
+    if (p.replacementCategory) {
+      upsertSimpleMaster('Master_Kategori', p.replacementCategory);
+      cascadeUpdateProductCol(3, p.name, p.replacementCategory);
+    }
+    return;
+  }
+  if (op.type === 'REORDER_CATEGORIES') {
+    replaceSimpleMasterOrder('Master_Kategori', p.categories);
     return;
   }
 
@@ -387,12 +514,37 @@ function applySingleOp(op, deviceId) {
     upsertSimpleMaster('Master_Varian', p.name);
     return;
   }
+  if (op.type === 'RENAME_VARIANT') {
+    renameSimpleMaster('Master_Varian', p.oldName, p.newName);
+    cascadeUpdateProductCol(4, p.oldName, p.newName);
+    return;
+  }
+  if (op.type === 'DELETE_VARIANT') {
+    deleteSimpleMaster('Master_Varian', p.name);
+    return;
+  }
   if (op.type === 'ADD_SUPPLIER') {
     upsertSimpleMaster('Master_Supplier', p.name);
     return;
   }
+  if (op.type === 'RENAME_SUPPLIER') {
+    renameSimpleMaster('Master_Supplier', p.oldName, p.newName);
+    return;
+  }
+  if (op.type === 'DELETE_SUPPLIER') {
+    deleteSimpleMaster('Master_Supplier', p.name);
+    return;
+  }
   if (op.type === 'ADD_BAKUL') {
     upsertSimpleMaster('Master_Bakul', p.name);
+    return;
+  }
+  if (op.type === 'RENAME_BAKUL') {
+    renameSimpleMaster('Master_Bakul', p.oldName, p.newName);
+    return;
+  }
+  if (op.type === 'DELETE_BAKUL') {
+    deleteSimpleMaster('Master_Bakul', p.name);
     return;
   }
   if (op.type === 'UPDATE_PINS') {
@@ -665,6 +817,11 @@ function bootstrapIfEmpty(seed) {
     if (rows.length) pSh.getRange(2, 1, rows.length, rows[0].length).setValues(rows);
   }
 
+  if (Array.isArray(seed.categories)) {
+    seed.categories.forEach(function (c) {
+      upsertSimpleMaster('Master_Kategori', c);
+    });
+  }
   if (Array.isArray(seed.variants)) {
     seed.variants.forEach(function (v) {
       upsertSimpleMaster('Master_Varian', v);
@@ -721,6 +878,7 @@ function readFullSnapshot() {
     return res;
   }
 
+  var categories = readCol1('Master_Kategori');
   var variants = readCol1('Master_Varian');
   var suppliers = readCol1('Master_Supplier');
   var bakuls = readCol1('Master_Bakul');
@@ -867,6 +1025,7 @@ function formatSheetDateCell(val) {
     spreadsheetId: spreadsheetId,
     sheetName: sheetName,
     products: products,
+    categories: categories,
     variants: variants,
     suppliers: suppliers,
     bakuls: bakuls,

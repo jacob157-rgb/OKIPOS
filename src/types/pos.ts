@@ -6,12 +6,7 @@ export interface UserSession {
   pin: string;
 }
 
-export type ProductCategory =
-  | 'Daleman'
-  | 'Luaran'
-  | 'Atasan'
-  | 'Bawahan/Celana/Rok'
-  | 'Setelan';
+export type ProductCategory = string;
 
 export interface Product {
   sku: string;
